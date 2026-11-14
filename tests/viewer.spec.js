@@ -1,0 +1,266 @@
+import { test, expect } from '@playwright/test';
+
+const orion = 'Orion {BEA94098-0000-0000-0000-504944564944}';
+const fixture = `<ActionMaps version="1" optionsVersion="2" rebindVersion="2" profileName="viewer-test">
+ <options type="joystick" instance="1" Product="${orion}"/>
+ <options type="joystick" instance="4" Product="${orion}"/>
+ <options type="joystick" instance="2" Product="TWCS {B687044F-0000-0000-0000-504944564944}"/>
+ <options type="joystick" instance="3" Product="MFD1-R {BEE24098-0000-0000-0000-504944564944}"/>
+ <actionmap name="spaceship_movement">
+  <action name="v_master_mode_cycle_long"><rebind input="js1_button20" activationMode="delayed_press"/></action>
+  <action name="v_toggle_jump_request"><rebind input="js1_button14"/></action>
+  <action name="v_roll"><rebind input="js1_x"/></action>
+  <action name="v_strafe_up"><rebind input="js1_hat1_up"/></action>
+  <action name="v_throttle_abs"><rebind input="js2_slider1"/></action>
+ </actionmap>
+ <actionmap name="seat_general"><action name="v_operator_mode_cycle_forward"><rebind input="js1_button20"/></action></actionmap>
+ <actionmap name="spaceship_quantum"><action name="v_toggle_qdrive_engagement"><rebind input="js1_button14"/></action></actionmap>
+ <actionmap name="spaceship_weapons"><action name="v_attack1"><rebind input="js1_ "/><rebind input="js4_button1"/></action></actionmap>
+ <actionmap name="spaceship_mining"><action name="v_toggle_mining_laser_fire"><rebind input="js13_button5"/></action></actionmap>
+ <unknown setting="preserve"/>
+</ActionMaps>`;
+
+const pad = (index, vendor, product, name, buttons = 32) => ({
+  index, connected: true, id: `${name} (Vendor: ${vendor} Product: ${product})`,
+  buttons: Array.from({ length: buttons }, () => ({ pressed: false, value: 0 })),
+  axes: [0, 0, 0, 0, 0, 0, -1, 0, 0, 1.2857]
+});
+const pads = [
+  pad(0, '4098', 'bea9', 'WINWING Orion Joystick Base 2'),
+  pad(1, '4098', 'bea9', 'WINWING Orion Joystick Base 2'),
+  pad(2, '044f', 'b687', 'TWCS Throttle', 14),
+  pad(3, '4098', 'bee1', 'WINWING MFD1-L')
+];
+
+async function setPad(page, index, change) {
+  await page.evaluate(([index, change]) => {
+    const target = window.__pads[index];
+    for (const [button, pressed] of Object.entries(change.buttons || {})) target.buttons[button] = { pressed, value: pressed ? 1 : 0 };
+    for (const [axis, value] of Object.entries(change.axes || {})) target.axes[axis] = value;
+  }, [index, change]);
+}
+async function press(page, index, button) {
+  await setPad(page, index, { buttons: { [button]: true } });
+  await expect(page.locator('#panel h2')).toHaveText(`Button ${button + 1}`);
+  await setPad(page, index, { buttons: { [button]: false } });
+}
+
+test.beforeEach(async ({ page, request }) => {
+  const { revision } = await (await request.get('/api/workspace')).json();
+  expect((await request.put('/api/workspace', { data: { revision, workspace: { version: 1, xml: fixture, anchors: [], source: 'viewer-test.xml' } } })).ok()).toBe(true);
+  expect((await request.put('/api/viewer-preferences', { data: { version: 1, source: 'workspace', pads: {}, inputs: {}, markers: {} } })).ok()).toBe(true);
+  await page.addInitScript(pads => {
+    window.__pads = pads;
+    Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => window.__pads.map(item => item && structuredClone(item)) });
+  }, pads);
+  await page.goto('/');
+  await expect(page.locator('#sourceInfo')).toContainText('Editor project');
+  await expect(page.locator('#panel h2')).toHaveText('Press a button or move an axis');
+});
+
+test('pressing a button switches to its controller and lists every bound action by situation', async ({ page }) => {
+  await page.locator('[data-device=icp]').click();
+  await press(page, 0, 19);
+  await expect(page.locator('[data-device=orion]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#deviceImage')).toHaveAttribute('src', /orion/);
+  await expect(page.locator('.sc-input')).toHaveAttribute('data-input', 'js1_button20');
+  await expect(page.locator('.slot-select option:checked')).toHaveText('Auto · js1 (likely)');
+  await expect(page.locator('.sc-input code')).toHaveText('_button20');
+  await expect(page.locator('.sc-input .badge')).toContainText('Likely slot');
+  await expect(page.locator('.bound h3')).toHaveText('2 bound actions');
+  await expect(page.locator('.group-scm li')).toHaveCount(2);
+  await expect(page.locator('.group-scm')).toContainText('delayed press');
+  await expect(page.locator('.slot-select optgroup').first().locator('option')).toHaveText([
+    'js1 · Orion 2 / F-16 · 2 actions here', 'js4 · Orion 2 / F-16 · 0 actions here']);
+  await expect(page.locator('.slot-select option[value=js6]')).toHaveText('js6 · not in profile · 0 actions here');
+  await expect(page.locator('.slot-select option[value=js16]')).toHaveCount(1);
+  await expect(page.locator('#padStatus')).toContainText('Orion 2 / F-16 ×2');
+  await expect(page.locator('#recent .chip')).toHaveText(['Orion 2 / F-16 · Button 20']);
+
+  // The second identical interface is a different physical key; per-token likelihood picks js4 for its bound button.
+  await press(page, 1, 0);
+  await expect(page.locator('.sc-input')).toHaveAttribute('data-input', 'js4_button1');
+  await expect(page.locator('.group-combat li')).toHaveCount(1);
+  await expect(page.locator('#panel')).toContainText('Ship combat');
+});
+
+test('the jsN dropdown re-slots every control of a controller, and unresolved slots, axes and hats resolve', async ({ page, request }) => {
+  await press(page, 0, 0);
+  await expect(page.locator('.sc-input')).toHaveAttribute('data-input', 'js4_button1');
+  await page.locator('.slot-select').selectOption('js1');
+  await expect(page.locator('.sc-input .badge')).toHaveText('Slot chosen by you');
+  await expect(page.locator('.empty')).toHaveText('Nothing is explicitly bound to js1_button1 in this profile.');
+  expect((await (await request.get('/api/viewer-preferences')).json()).pads).toEqual({ '4098:bea9|b32|a10|#0': 'js1' });
+
+  // The choice covers the whole interface: another button on it follows without asking again.
+  await press(page, 0, 19);
+  await expect(page.locator('.sc-input')).toHaveAttribute('data-input', 'js1_button20');
+  await expect(page.locator('.slot-select')).toHaveValue('js1');
+  await page.locator('.slot-select').selectOption('js4');
+  await expect(page.locator('.empty')).toHaveText('Nothing is explicitly bound to js4_button20 in this profile.');
+  await page.reload();
+  await press(page, 0, 19);
+  await expect(page.locator('.sc-input')).toHaveAttribute('data-input', 'js4_button20');
+  await page.locator('.slot-select').selectOption('');
+  await expect(page.locator('.sc-input')).toHaveAttribute('data-input', 'js1_button20');
+  expect((await (await request.get('/api/viewer-preferences')).json()).pads).toEqual({});
+
+  // MFD1-L has no slot identity in this profile: never guess; list unidentified referenced slots.
+  await press(page, 3, 4);
+  await expect(page.locator('[data-device=mfd-l]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.sc-input')).toHaveAttribute('data-input', '');
+  await expect(page.locator('.slot-select option:checked')).toHaveText('Choose jsN…');
+  await expect(page.locator('.press-head .warn-text')).toContainText('No slot in this profile reports this controller');
+  await expect(page.locator('.slot-select option[value=js13]')).toHaveText('js13 · no device identity · 1 action here');
+  await page.locator('.slot-select').selectOption('js13');
+  await expect(page.locator('.group-mining')).toContainText('Toggle Mining Laser Fire');
+
+  await setPad(page, 2, { axes: { 6: 1 } });
+  await expect(page.locator('#panel h2')).toHaveText('Axis SLIDER1');
+  await expect(page.locator('.sc-input')).toHaveAttribute('data-input', 'js2_slider1');
+  await expect(page.locator('.sc-input .badge')).toHaveText('Slot matched by product ID');
+  await expect(page.locator('[data-device=twcs]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.bound li')).toHaveCount(1);
+
+  await setPad(page, 0, { axes: { 9: -1 } });
+  await expect(page.locator('#panel h2')).toHaveText('Hat up');
+  await expect(page.locator('.sc-input')).toHaveAttribute('data-input', 'js1_hat1_up');
+  await expect(page.locator('.bound li')).toHaveCount(1);
+  await setPad(page, 0, { axes: { 9: 1.2857, 0: .9 } });
+  await expect(page.locator('#panel h2')).toHaveText('Axis X');
+  await expect(page.locator('.sc-input')).toHaveAttribute('data-input', 'js1_x');
+});
+
+test('older input corrections give way to the dropdown; photo markers persist; the source can switch', async ({ page, request }) => {
+  const key = '4098:bea9|b32|a10|#0|button|5';
+  expect((await request.put('/api/viewer-preferences', { data: { version: 1, source: 'workspace', pads: {}, inputs: { [key]: 'js1_button14' }, markers: {} } })).ok()).toBe(true);
+  await page.reload();
+  await press(page, 0, 5);
+  await expect(page.locator('.sc-input .badge')).toHaveText('SC input set by you');
+  await expect(page.locator('.sc-input code')).toHaveText('js1_button14');
+  await expect(page.locator('.group-nav li')).toHaveCount(2);
+  await page.locator('.press-head .link', { hasText: 'Remove old input correction' }).click();
+  await expect(page.locator('.slot-select')).toBeVisible();
+  await expect(page.locator('.sc-input')).toHaveAttribute('data-input', '');
+  await page.locator('.slot-select').selectOption('js1');
+  await expect(page.locator('.sc-input')).toHaveAttribute('data-input', 'js1_button6');
+
+  await page.locator('.tools button', { hasText: 'Mark on photo' }).click();
+  await expect(page.locator('#placeHint')).toBeVisible();
+  const box = await page.locator('#deviceImage').boundingBox();
+  await page.mouse.click(box.x + box.width * .4, box.y + box.height * .3);
+  await expect(page.locator('.marker.current')).toHaveCount(1);
+  await expect(page.locator('.marker-tag')).toHaveText('Button 6 · 0 actions');
+  const prefs = await (await request.get('/api/viewer-preferences')).json();
+  expect(prefs.inputs).toEqual({});
+  const marker = prefs.markers[key];
+  expect(marker).toMatchObject({ device: 'orion', view: 0 });
+  expect(Math.abs(marker.x - 40)).toBeLessThan(.3);
+  expect(Math.abs(marker.y - 30)).toBeLessThan(.3);
+
+  await page.reload();
+  await page.locator('.marker').click();
+  await expect(page.locator('#panel h2')).toHaveText('Button 6');
+  await expect(page.locator('.sc-input')).toHaveAttribute('data-input', 'js1_button6');
+
+  await page.locator('#source').selectOption('active');
+  await expect(page.locator('#sourceInfo')).not.toContainText('Editor project');
+  expect((await (await request.get('/api/viewer-preferences')).json()).source).toBe('active');
+
+  const { workspace } = await (await request.get('/api/workspace')).json();
+  expect(workspace.xml).toBe(fixture);
+});
+
+test('controls calibrated in the old editor are highlighted on the photo without extra setup', async ({ page, request }) => {
+  const { revision } = await (await request.get('/api/workspace')).json();
+  const anchors = [{ id: 'orion-thumb', device: 'orion', view: 1, name: 'Thumb button', x: 50, y: 20, kind: 'button', input: 'js1_button20', evidence: 'test' }];
+  expect((await request.put('/api/workspace', { data: { revision, workspace: { version: 1, xml: fixture, anchors, source: 'viewer-test.xml' } } })).ok()).toBe(true);
+  await page.reload();
+  await expect(page.locator('#sourceInfo')).toContainText('Editor project');
+  await press(page, 0, 19);
+  await expect(page.locator('.view-tab').nth(1)).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.marker.calibrated .marker-tag')).toHaveText('Thumb button · 2 actions');
+  await expect(page.locator('.tools')).toContainText('old-editor calibration (Thumb button)');
+  await press(page, 1, 0);
+  await expect(page.locator('.marker.calibrated')).toHaveCount(0);
+});
+
+test('a pressed control is shown on the photo: link it to a spot once, then it lights up while held', async ({ page, request }) => {
+  await press(page, 0, 2);
+  await expect(page.locator('.press-banner')).toContainText('Pressed Button 3');
+  await expect(page.locator('.tools')).toContainText('Not on the photo yet');
+  await expect(page.locator('.spot[data-spot="orion-0"]')).toHaveAttribute('title', 'Weapon release: this is Button 3');
+  await expect(page.locator('.spot', { hasText: 'Stick lateral travel' })).toHaveCount(0);
+  await page.locator('.spot[data-spot="orion-0"]').click();
+  await expect(page.locator('.press-banner')).toHaveCount(0);
+  await expect(page.locator('.marker.current .marker-tag')).toHaveText('Weapon release · Button 3 · 0 actions');
+  const key = '4098:bea9|b32|a10|#0|button|2';
+  expect((await (await request.get('/api/viewer-preferences')).json()).markers[key]).toEqual({ device: 'orion', view: 0, x: 48, y: 5, spot: 'orion-0' });
+
+  await page.reload();
+  await setPad(page, 0, { buttons: { 2: true } });
+  await expect(page.locator(`.marker.current.held[data-key="${key}"]`)).toHaveCount(1);
+  await setPad(page, 0, { buttons: { 2: false } });
+  await expect(page.locator('.marker.held')).toHaveCount(0);
+
+  await press(page, 1, 2);
+  await expect(page.locator('.spot[data-spot="orion-0"]')).toHaveCount(0);
+  await setPad(page, 2, { axes: { 0: 1 } });
+  await expect(page.locator('#panel h2')).toHaveText('Axis X');
+  await expect(page.locator('.device-tab[data-device="twcs"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.spot', { hasText: 'Mini-stick horizontal' })).toHaveCount(1);
+  await expect(page.locator('.spot', { hasText: 'Mini-stick press' })).toHaveCount(0);
+  const box = await page.locator('#deviceImage').boundingBox();
+  await page.mouse.click(box.x + box.width * .6, box.y + box.height * .7);
+  await expect(page.locator('.marker.current')).toHaveCount(1);
+  expect((await (await request.get('/api/viewer-preferences')).json()).markers['044f:b687|b14|a10|#0|axis|0']).toMatchObject({ device: 'twcs', view: 0 });
+  expect((await request.put('/api/viewer-preferences', { data: { version: 1, source: 'active', pads: {}, inputs: {}, markers: { [key]: { device: 'orion', view: 0, x: 1, y: 1, spot: 'x"/>' } } } })).status()).toBe(400);
+});
+
+test('controllers beyond the browser limit are read directly from HID: every interface of TWCS and the MFDs', async ({ page }) => {
+  const device = (i, name, vid, pid, collection, axes = [], hat = false) => ({ i, name, vid, pid, usage: 4, buttons: name === 'TWCS Throttle' ? 14 : 32, axes, hat, collection });
+  const list = [
+    device(0, 'WINWING Orion Joystick Base 2 + ZAXIS + JGRIP-F16', '4098', 'bea9', 1, [0, 1, 2, 3, 4, 5, 6], true),
+    ...[1, 2, 3, 4].map(n => device(n, 'WINWING MFD1-L', '4098', 'bee1', n, n === 1 ? [6] : [])),
+    ...[1, 2, 3, 4].map(n => device(4 + n, 'WINWING MFD1-R', '4098', 'bee2', n)),
+    device(9, 'TWCS Throttle', '044f', 'b687', 0, [6, 7, 4, 3, 5, 1, 0, 2], true)
+  ];
+  const rest = [0, 0, 0, 0, 0, 0, 0, 0];
+  const state = (i, b = [], h = -1) => ({ t: 's', i, b, a: rest, h });
+  const steps = [
+    [{ t: 'devices', list }, state(0, [2]), state(1), state(2), state(5, [15]), state(9)],
+    [state(2, [5])],
+    [state(9, [], 2)]
+  ];
+  let request = 0;
+  await page.route('**/api/hid/stream', route => {
+    const messages = steps[Math.min(request++, steps.length - 1)];
+    route.fulfill({ status: 200, headers: { 'Content-Type': 'text/event-stream' }, body: `retry: 300\n\n${messages.map(message => `data: ${JSON.stringify(message)}\n\n`).join('')}` });
+  });
+  await page.reload();
+  await expect(page.locator('#padStatus')).toContainText('Reading directly (all interfaces)');
+  await expect(page.locator('#padStatus')).toContainText('MFD1-L ×4');
+  await expect(page.locator('#padStatus')).toContainText('MFD1-R ×4');
+  await expect(page.locator('#padStatus')).toContainText('TWCS Throttle');
+  for (const id of ['twcs', 'mfd-l', 'mfd-r', 'orion']) await expect(page.locator(`.device-tab[data-device="${id}"]`)).toHaveClass(/connected/);
+
+  // MFD1-L interface 2, button 5 (HID button usage 5 = SC button5), then the TWCS hat. A switch already on at load is not a press.
+  await expect(page.locator('#recent .chip')).toHaveText(['TWCS Throttle · Hat right', 'MFD1-L · Button 5']);
+  await expect(page.locator('.device-tab[data-device="twcs"]')).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('#recent .chip', { hasText: 'MFD1-L · Button 5' }).click();
+  await expect(page.locator('#panel h2')).toHaveText('Button 5');
+  await expect(page.locator('#panel .eyebrow').first()).toHaveText('MFD1-L · interface 2 of 4');
+  await expect(page.locator('.device-tab[data-device="mfd-l"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.sc-input code')).toHaveText('_button5');
+});
+
+test('invalid viewer preferences are rejected and legacy reference pages still open', async ({ page, request }) => {
+  expect((await request.put('/api/viewer-preferences', { data: { version: 1, source: 'active', pads: { x: 'js1' }, inputs: {}, markers: {} } })).status()).toBe(400);
+  expect((await request.put('/api/viewer-preferences', { data: { version: 1, source: 'active', pads: {}, inputs: { '4098:bea9|b32|a10|#0|button|5': 'js1_button1"/>' }, markers: {} } })).status()).toBe(400);
+  await page.locator('.menu summary').click();
+  await page.locator('.menu a', { hasText: 'Old control inspector' }).click();
+  await expect(page).toHaveURL(/\/legacy\/controls\.html$/);
+  await expect(page.locator('h1')).toBeVisible();
+  await page.goto('/legacy/editor.html');
+  await expect(page.locator('#saveStatus')).not.toContainText('Starting');
+});

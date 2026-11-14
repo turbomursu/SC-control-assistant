@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SC Control Assistant</title>
+  <link rel="stylesheet" href="/legacy/style.css">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <script type="module" src="/legacy/app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="brand-mark">SC</span><div><h1>Control Assistant</h1><span class="eyebrow">LIVE / LOCAL BINDING WORKBENCH</span></div></div>
+    <div class="toolbar">
+      <a id="controlInspectorLink" class="button" href="/legacy/controls.html">Control inspector</a>
+      <button id="loadLive">Read LIVE profile</button>
+      <label class="button">Import XML<input id="importXml" type="file" accept=".xml" hidden></label>
+      <button id="undo" disabled>Undo</button><button id="redo" disabled>Redo</button>
+      <button id="save">Save project</button>
+      <button id="export" class="primary">Export layout XML</button>
+    </div>
+  </header>
+  <section class="projectbar">
+    <div><strong id="sourceName">No profile loaded</strong><span id="sourceDetail"></span></div>
+    <span id="saveStatus" role="status">Starting local workspace...</span>
+  </section>
+  <div id="message" role="status" hidden></div>
+  <section class="situations-bar" aria-label="Situation filters">
+    <span class="eyebrow">SITUATION</span>
+    <div id="situationTabs" role="group" aria-label="Choose situation"></div>
+    <label><input id="includeShared" type="checkbox" checked> Include shared controls</label>
+    <p id="situationDescription" class="hint"></p>
+  </section>
+  <nav id="deviceTabs" aria-label="Device photographs"></nav>
+  <div class="subbar"><span id="deviceDetail"></span><div><button id="slotsButton">Controller slots</button><button id="settingsButton">Axis settings</button><button id="helpButton">Guide &amp; backups</button></div></div>
+  <main id="workbench">
+    <aside class="actions-panel">
+      <div class="panel-heading"><h2>Actions</h2><span id="actionCount" class="pill"></span></div>
+      <label class="sr-only" for="search">Search actions or input</label><input id="search" type="search" placeholder="Search actions or js1_button20..." autocomplete="off">
+      <label class="sr-only" for="mapFilter">Action group</label><select id="mapFilter"><option value="">All action groups</option></select>
+      <label class="sr-only" for="bindFilter">Binding filter</label><select id="bindFilter"><option value="explicit">With explicit inputs</option><option value="all">All imported actions</option><option value="blank">With per-device unbinds</option><option value="device">Bound to this picture</option></select>
+      <p id="actionHelp" class="hint">Drag an action's circle onto a picture anchor. Or select an action, then an anchor and Connect.</p>
+      <div id="actions" tabindex="0" aria-label="Imported action list"></div>
+      <button id="addAction" class="wide">+ Add exact LIVE action ID</button>
+    </aside>
+    <section class="diagram-panel">
+      <div class="panel-heading"><div><span class="eyebrow">PHYSICAL CONTROL SURFACE</span><h2 id="deviceName"></h2></div><div id="viewButtons"></div></div>
+      <div class="diagram-tools"><label><input id="calibrateMode" type="checkbox"> Place / move anchors</label><label><input id="showLabels" type="checkbox"> Show labels</label><label><input id="showBound" type="checkbox" checked> Show bound actions</label><button id="zoomImage">Zoom photo</button><button id="fitImage">Reset view</button></div>
+      <div id="imageScroll"><div id="picture"><img id="deviceImage" alt="" draggable="false"><div id="callouts" aria-hidden="true"></div><div id="anchors"></div></div></div>
+      <div id="fpsSurface" hidden>
+        <span class="eyebrow">KEYBOARD</span>
+        <p class="hint">Drag an action onto a key, or select an action and click a key to assign it. Common keys shown; use Capture keyboard or manual entry for other keys and combinations.</p>
+        <div id="keyboardKeys" aria-label="Keyboard inputs"></div>
+        <span class="eyebrow">MOUSE</span>
+        <div id="mouseKeys" aria-label="Mouse inputs"></div>
+        <p class="hint">Mouse buttons and wheel use the kb1_ tokens seen in LIVE exports. Separate moN_ mouse-axis inputs are also accepted in the inspector. No controller calibration is needed.</p>
+      </div>
+      <div class="diagram-footer"><span id="controllerLegend"><span><i class="dot confirmed"></i> Calibrated</span> <span><i class="dot"></i> Needs mapping</span> <span><i class="dot axis"></i> Axis</span></span><span id="connectionCount"></span></div>
+      <p id="deviceNote" class="hint"></p>
+      <p id="photoHint" class="hint">Pictures are references, not input-number maps. Reused inputs may be intentional across contexts; XML does not encode SCM/NAV gating.</p>
+    </section>
+    <aside class="inspector">
+      <span class="eyebrow">BINDING INSPECTOR</span>
+      <section id="selectedAction"><h2>Select an action</h2><p class="hint">Search your imported bindings on the left. Nothing is written to the game.</p></section>
+      <section id="anchorInspector"></section>
+    </aside>
+    <svg id="wires" aria-hidden="true"></svg>
+  </main>
+  <footer><span>OFFLINE FIRST · Game profile is read-only · No automatic slot detection</span><a href="/credits.html" target="_blank" rel="noreferrer">Device images &amp; GPL license</a></footer>
+
+  <dialog id="mappingDialog">
+    <form id="mappingForm">
+      <span class="eyebrow">PHYSICAL ANCHOR CALIBRATION</span><h2 id="mappingTitle">Map this control</h2>
+      <p class="hint">Use the exact input from a test binding exported by Star Citizen LIVE. Browser button numbers and USB product IDs do not establish SC slot ordering.</p>
+      <label>Anchor label<input id="anchorName" required maxlength="100"></label>
+      <label>Control kind<select id="anchorKind"><option value="button">Button / hat direction</option><option value="axis">Axis</option></select></label>
+      <label>Confirmed SC input<input id="anchorInput" list="knownInputs" placeholder="js2_x or js1_button20" required autocomplete="off"></label>
+      <datalist id="knownInputs"></datalist>
+      <label>Mapping evidence / note<input id="anchorEvidence" placeholder="LIVE test export: throttle travel = js2_z" required maxlength="300"></label>
+      <label class="check"><input id="anchorConfirmed" type="checkbox" required> I verified this physical control, SC slot and input.</label>
+      <details><summary>Optional browser controller monitor (not SC calibration)</summary><p class="hint">Press a controller button to expose it to your browser. Browser indices are zero-based; do not convert them to SC slots or button numbers. Some HID interfaces are not exposed.</p><button id="monitor" type="button">Observe for 15 seconds</button><pre id="monitorOutput">No observation running.</pre></details>
+      <div class="dialog-actions"><button type="button" data-close>Cancel</button><button type="submit" class="primary">Save mapping</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="slotsDialog"><div class="panel-heading"><h2>Controller slots</h2><button data-close>Close</button></div><p class="hint">These are XML slot identities, not Windows enumeration order. Duplicate product GUIDs are separate logical interfaces. A photo association below is only a local note; it never rewrites Product GUIDs or remaps XML.</p><div id="slotList"></div></dialog>
+  <dialog id="settingsDialog"><form id="settingsForm"><div class="panel-heading"><h2>Existing axis settings</h2><button type="button" data-close>Cancel</button></div><p class="hint">These exact settings were imported, not inferred from action names. Device-level deadzones may affect all matching interfaces. Unknown attributes and elements are retained.</p><div id="settingFields"></div><details><summary>All original option nodes</summary><pre id="settingsXml"></pre></details><div class="dialog-actions"><button type="submit" class="primary">Save settings</button></div></form></dialog>
+  <dialog id="exportDialog"><form id="exportForm"><h2>Export a new LIVE layout</h2><label>Layout name<input id="layoutName" required maxlength="80" value="my-controls"></label><p class="hint">A new uniquely named file is saved in this app's data\exports folder. The saved-profile wrapper is converted to an ActionMaps layout. Imported settings and unrelated XML are preserved.</p><p class="warning">In-game acceptance is not yet verified. Import this XML from Star Citizen LIVE's Advanced Controls Customization after backing up your game settings. Select and check the device assignments in-game.</p><div class="dialog-actions"><button type="button" data-close>Cancel</button><button type="submit" class="primary">Save new XML</button></div></form></dialog>
+  <dialog id="addActionDialog"><form id="addActionForm"><h2>Add an action from LIVE</h2><p class="hint">Only identifiers from your installed LIVE version are safe. There is no bundled default-action catalog. Missing defaults are not shown as unbound.</p><label>Actionmap identifier<input id="newMap" placeholder="spaceship_movement" required></label><label>Action identifier<input id="newAction" placeholder="v_yaw" required></label><div class="dialog-actions"><button type="button" data-close>Cancel</button><button type="submit" class="primary">Add action</button></div></form></dialog>
+  <dialog id="helpDialog"><div class="panel-heading"><h2>Your local control workbench</h2><button data-close>Close</button></div>
+    <ol><li><strong>Import.</strong> Read the active LIVE profile, or import a fresh in-game export. Only the imported actions are listed; their labels are humanized identifiers, not a version-certified catalog.</li><li><strong>Calibrate.</strong> Click a picture anchor and enter the exact SC input from an in-game test export. Each anchor has its own slot, so split WINWING interfaces stay independent. Use Place / move anchors to drag anchors or click the photo to add one.</li><li><strong>Connect.</strong> Drag from an action's circle to a calibrated anchor, or use Connect selected action. A real rebind is added. A same-device blank is replaced; other-device overrides stay intact.</li><li><strong>Edit keys and axes.</strong> Enter inputs such as kb1_lalt+r, js1_x or js2_slider1. Keyboard capture handles common physical keys; verify the displayed SC token. Existing inversion, exponent and deadzone values can be edited under Axis settings.</li><li><strong>Export.</strong> Exports are new files, never active-profile writes. Copy the exported layout XML to LIVE\user\client\0\controls\mappings yourself, then import it using Advanced Controls Customization / Control Profiles. Review the device assignment dialog. Test in-game before relying on it.</li></ol>
+    <p><strong>Situations:</strong> SCM, NAV, Salvage, Mining, Ship combat and FPS filter the actions shown, not the XML export. The Action group dropdown follows the situation and Include shared controls toggle; incompatible group selections are cleared. Automatic suggestions use actionmap/action identifiers; they are not verified runtime mode restrictions. Common flight controls can appear in several groups. Turn off Include shared controls for a focused list. Customize membership in the selected action's Situation groups. Unsorted actions remain in All situations. Custom groups are saved in the project/backup; new XML imports reset them.</p>
+    <p><strong>FPS:</strong> Keyboard and mouse only. Drag to the key/mouse diagram or use capture/manual input. Only kbN_ and moN_ bindings are displayed and editable here; controller entries remain unchanged in XML. All imported actions also shows FPS actions without explicit keyboard/mouse bindings. Switch to All situations to edit controller entries.</p>
+    <p><strong>Unbind vs remove:</strong> Unbind device writes input="jsN_ " (or kbN_ ) and suppresses defaults for that device only. Remove override deletes that entry and may restore a game default. Reused inputs are not automatically conflicts.</p>
+    <p><strong>Durability:</strong> Changes autosave to data\workspace.json; the previous save is data\workspace.previous.json. Save project flushes immediately. Project backups include calibration and source XML. XML imports reset calibration to avoid stale slot assignments; restoring a project backup restores it. Use one editing tab.</p>
+    <div class="toolbar"><button id="backup">Download project backup</button><label class="button">Restore project backup<input id="restore" type="file" accept=".json" hidden></label><button id="loadExport">Read previous LIVE export</button></div>
+    <p id="exportLocation" class="hint"></p>
+    <p class="hint">Node.js 22+ and a modern browser are sufficient; no Copilot or internet is needed to run. Close the launcher window to stop. Device photographs and original SVG sources are bundled under the upstream GPL-2.0 license.</p>
+  </dialog>
+</body>
+</html>

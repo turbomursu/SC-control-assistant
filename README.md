@@ -1,0 +1,301 @@
+# Star Citizen Control Assistant
+
+A standalone, loopback-only graphical binding workbench for **Star Citizen LIVE**.
+
+## Start
+
+Double-click **Start Editor.cmd** in `D:\SC-control-assistant`.
+Keep its console window open. The app opens at **http://127.0.0.1:4173**.
+Close the console or press Ctrl+C to stop it. Running the launcher again opens the
+existing app if it is already running.
+
+Requires Node.js 22+ (already available on this machine) and a modern browser.
+No Copilot, account, internet connection, build step or npm install is needed to
+use the app. `npm start` also starts it. Set `SC_EDITOR_PORT` to change the port.
+
+## Controller viewer (main page)
+
+The main page shows only the controller photo. **Press any button, hat direction
+or move any axis**: the page switches to that controller's photo and lists every
+action bound to it beside the image, grouped by situation (SCM, NAV, ship combat,
+mining, salvage, FPS, general). Activation modes (hold, double tap…) and
+modifier combos are tagged. Recent presses are chips in the footer.
+
+- **Bindings from** reads the active LIVE `actionmaps.xml` (default, read-only) or
+  the old editor's project.
+- Only explicit, non-blank rebinds in the XML are listed. Blank per-device
+  overrides are unbinds; game defaults absent from the XML are not invented.
+- **Slot (`jsN`) dropdown**: the `jsN` in front of the input (e.g. `js8` in
+  `js8_button3`) is a dropdown listing js1–js16 plus any other slot in the profile,
+  each with its device and how many actions that input has there. Picking one,
+  e.g. js8 → js6, re-slots **every** control of that controller interface and is
+  remembered; **Auto** returns to detection. Identical interfaces (the Orion
+  exposes four; js1/js4/js5/js6 share one product GUID) cannot be told apart from
+  the XML, so Auto shows the *likely* slot (the only matching slot with bindings on
+  that input). Controllers without a slot identity (e.g. MFD1-L) show nothing until
+  you choose; unidentified referenced slots such as js13/js14 are marked.
+- **Input number**: with direct reading, button numbers are the device's HID
+  button usages (SC `button<n>`); with the browser fallback, browser button *n* is
+  shown as SC `button<n+1>`. Axes follow
+  HID order (`x, y, z, rotx, roty, rotz, slider1, slider2`) and the POV hat as
+  `hat1_up/right/down/left`. These are probable, not verified in game.
+- **The pressed control on the photo**: a control that is already placed lights up
+  on the photo while you hold it (axes while they move) and is tagged with its spot
+  name and action count. The first time you press a control that isn't placed yet,
+  the photo shows dashed dots for that controller's buttons/hat directions (or axes)
+  and a banner below it. Click the matching dot, or anywhere on the photo, once.
+  Dots already used by another control are hidden. **Move marker on photo** /
+  **Remove marker** fix a wrong pick. Anchors you calibrated in the old editor are
+  highlighted automatically.
+- **All controllers are read directly.** Browsers expose at most four controllers
+  (and only after a press), so the viewer reads every HID game-controller
+  interface through a small read-only Windows helper (`tools\hid-reader.ps1` +
+  `tools\HidReader.cs`, built-in Windows PowerShell; it only opens devices for
+  shared reading and never writes to them). The server starts it when the page
+  opens (about 1–2 s) and stops it 15 s after the last page closes. The footer
+  says "Reading directly (all interfaces): …"; each WINWING device has four
+  interfaces, shown as "interface N of 4". Switches already on when the page
+  opens are not treated as presses. If the helper can't run, the page falls back
+  to the browser (max. four controllers; Edge or Chrome). Set
+  `SC_EDITOR_HID=off` to disable it. Slot choices made with the browser fallback
+  are keyed differently and may need to be chosen again.
+
+Viewer choices are stored in `data\viewer-preferences.json`; it never edits XML.
+
+The previous pages are kept as working references under **Reference pages**:
+`/legacy/editor.html` (binding editor, XML import/export) and
+`/legacy/controls.html` (control inspector).
+
+## Binding editor (reference page)
+
+Open `http://127.0.0.1:4173/legacy/editor.html`.
+
+1. On first launch, the app reads the existing LIVE `actionmaps.xml` **without
+   modifying it**. Later launches restore your local project. **Read LIVE profile**
+   reads the game again; **Import XML** accepts a fresh in-game layout export.
+2. Select one of the five device photographs. Orion and TWCS have two views.
+   Click an anchor, then **Calibrate mapping**. Enter its exact Star Citizen input
+   (`js2_x`, `js1_button20`, etc.) and how you verified it.
+3. Obtain that mapping by binding a known physical control to a test action in
+   LIVE, exporting a test layout, and inspecting the resulting input. Browser
+   controller observation is only a reference: it never assigns SC slots or
+   converts browser button indices. Record each logical interface separately.
+4. Drag the circle at the right of an action card onto a picture anchor. The line
+   adds a real XML rebind. Dropping onto an uncalibrated anchor opens calibration
+   before making any XML change. Alternatively select an action and an anchor,
+   then click **Connect selected action**.
+5. Enable **Place / move anchors** to drag anchors into place or click the photo
+   to add a control. Disable it to draw connections. Add separate anchors for
+   additional hat/switch directions, axes, accessories or hidden controls.
+   **Show bound actions** (on by default, remembered per browser) labels every
+   calibrated anchor with its explicit bound actions, in side columns with
+   leader lines. Labels follow the situation tab and **Include shared
+   controls**, show at most three actions (hover the anchor for the full
+   list), and highlight the selected action in gold. Blank per-device unbinds
+   are not shown. Uncalibrated anchors have no label because their SC input is
+   unknown; use the Control inspector for those inputs. The labels are view-only.
+6. Use the inspector to edit individual inputs or add keyboard combinations.
+   **Capture keyboard** previews common key tokens; review them before adding.
+   Browser-reserved shortcuts, non-US punctuation and less common keys may need
+   a manually entered token from a LIVE export. Keyboard `kb1_z` stays a key.
+7. **Axis settings** edits only existing inversion, exponent and deadzone
+   attributes. It does not guess the correspondence between action IDs and
+   option-node names. Other settings survive unchanged.
+8. **Export layout XML** writes a NEW uniquely named layout to `data\exports`.
+   A download link is also provided. Copy that file yourself into
+   `LIVE\user\client\0\controls\mappings`, then use LIVE's Advanced Controls
+   Customization / Control Profiles import. Back up the game settings first,
+   review in-game device assignments, and test the controls.
+
+## Preservation and device identity
+
+- **Situation filters** separate SCM flight handling, NAV travel, salvage, mining,
+  ship combat and FPS/on-foot actions. ("SCP" is interpreted as SCM.) Suggestions
+  come from imported actionmap/action identifiers, not verified runtime mode
+  restrictions. Common flight/system controls appear in multiple ship situations;
+  turn off **Include shared controls** to focus on dedicated actions.
+  **Situation groups** in the action inspector allows multiple custom memberships.
+  These are saved in project backups, not XML, and reset on a new XML import.
+  **All situations** retains access to every action, including unsorted ones.
+  Filtering never drops hidden actions from export or changes their bindings.
+  The **Action group** dropdown lists only groups belonging to the selected
+  situation and the current **Include shared controls** setting; an incompatible
+  previously selected group is cleared automatically.
+- **FPS is keyboard and mouse only.** Its diagram shows common keyboard keys,
+  mouse buttons and wheel inputs instead of controllers. Drag an action to an
+  input, or select an action and click the input; capture/manual entry covers
+  other keys, combinations and mouse axes. Input search, binding summaries,
+  suggestions, edits and per-device unbinds in FPS are limited to `kbN_` / `moN_`.
+  Controller bindings are hidden, not deleted. **All imported actions** still
+  exposes FPS actions without an explicit keyboard/mouse binding so one can be
+  assigned without inventing defaults. Switch to **All situations** to edit
+  preserved controller bindings.
+- Imported XML is retained as a DOM, not rebuilt from a binding-only model.
+  Unknown elements, comments, attributes, settings, alternate bindings and
+  per-device blank overrides are retained. XML formatting may change.
+- Saved profiles use an `ActionMaps > ActionProfiles` wrapper. Layout export
+  converts this to a single `ActionMaps` root. A CustomisationUIHeader is reused
+  from the existing export where available, or generated with required devices.
+- `input="js4_ "` suppresses defaults for **js4 only**. Connecting a js4 input
+  replaces that blank, preserving any extra rebind attributes. Other-device
+  blanks are unchanged. **Remove override** removes an entry and can restore a
+  game default; **Unbind device** explicitly writes the per-device blank.
+- The five physical devices report seventeen logical interfaces. This is **not**
+  SC slot ordering. Product GUIDs may be shared across interfaces. The app never
+  collapses slots by product ID, rewrites Product identities, or guesses slot
+  assignments. `js13` / `js14` in the initial active profile have no Product
+  identity and remain unresolved. The controller-slot screen supports local
+  association notes; anchor mappings are independent per interface.
+- There is no bundled possibly stale default-action catalog. Action labels are
+  readable versions of imported IDs. Missing defaults are not called unbound.
+  Add a missing action only with its exact current LIVE actionmap/action ID.
+- Situation suggestions and input reuse are not treated as conflicts or game
+  mode gating. Mining and salvage are work contexts, not extra master modes.
+  Lines show connections for the selected action and current photograph only.
+- New XML imports clear picture calibration and slot notes to avoid silently
+  applying a previous runtime's slot ordering. Undo or restoring a project backup
+  recovers the old calibration.
+
+## Control inspector and reference suggestions
+
+Open **Control inspector** from the editor, or visit
+`http://127.0.0.1:4173/legacy/controls.html`. The editor saves pending edits before this
+navigation. The new page is read-only: select a logical input to see **every**
+action explicitly bound to that button, hat direction, axis or key, across all
+situations. Each joystick input prominently shows its `jsN`, XML product identity,
+calibrated picture anchors and any user association notes. Missing identities
+(including js13/js14 in the initial profile) and shared product GUIDs remain
+explicitly unresolved/ambiguous.
+
+The list contains observed XML inputs and calibrated anchors, not invented
+hardware button ranges. **Inspect another exact SC input** lets you examine an
+unbound control; manually entered targets are marked unverified. Blank per-device
+overrides are never mistaken for physical buttons. **Suggestion situation** filters
+recommendations, not the list of actions already bound to a control; FPS also
+restricts the controls/references to keyboard and mouse. FPS-only actions are
+never suggested for controllers, even with All situations selected.
+
+Suggestions cite actual nonblank assignments from the previous LIVE export and
+three read-only profiles in the installed SC Profile Editor's `example-profiles`
+directory (TWCS/T.16000M, HOTAS, and DualVPCAlphas). No third-party program files
+are changed or bundled into this app. Missing/broken references are reported.
+Add your own exported XMLs with **Add reference XML**. Uploaded copies persist
+separately in `data\references.json` (up to 20 files, 1 MB each, 5 MB total).
+They are not merged into your workspace or included in project backups.
+
+Ranking prefers the same product and logical input token, but **even that does
+not establish physical equivalence**. Repeated product GUIDs lower confidence.
+Other suggestions are explicitly labeled same-token or same-input-kind ideas.
+Axes are never compared to buttons, already-bound actions are excluded, duplicate
+reference content does not inflate evidence, and action IDs absent/ambiguous in
+the imported project are not suggested. Historical examples are not verified
+LIVE defaults; review their suitability and in-game behavior.
+
+**Prepare in editor** opens the existing action and prefills the target input.
+It does not apply anything until you click **Add binding** in the editor.
+This preserves the XML settings and per-device-blank handling of the regular
+editor. Reference files can be excluded with checkboxes, or uploaded copies
+removed without touching their original files. **Refresh saved project** picks
+up edits made in another tab; only saved work is inspected.
+
+Each card in the Controls list shows its explicitly bound actions (up to four,
+then "+N more") and the **most likely alternative** from the enabled reference
+files. That is the top suggestion with at least a same-input-token match.
+Same-product matches rank above token-only matches, and ties go to the action
+found in more reference files. Weaker "some other button" ideas appear only in
+the detail list. Hover over a card's alternative to see its evidence. The
+alternative is a hint, not a binding.
+
+### Observing real controller input
+
+On the inspector page, click **Start observing**, keep the page focused, and press
+a button or move an axis. All observed inputs are retained in a selectable list:
+simultaneous buttons, coupled axes, held switches and additional interfaces never
+replace the user's selection. Axis readings are compared with the position at
+the start of observation; use **Clear / reset axis baseline** at rest and adjust
+the movement threshold if there is noise. Released inputs remain selectable.
+**Stop observing** freezes the list; backgrounding the page also stops capture.
+
+Choose the relevant observation, enter its **verified SC input** (such as
+`js1_button20` or `js2_x`), confirm it, and click **Inspect verified input**.
+Browser indices are zero-based browser identifiers, **not SC button numbers or
+jsN slots**, and no conversion is guessed. Confirmed associations are reused only
+when you explicitly select that observation again during the same connection
+session. They are cleared on restart/reset, project refresh or disconnect; they
+are not durable calibration or XML edits. Axes exposed as POV hats may be matched
+to an explicitly verified hat direction, but that direction is not remembered
+for later axis positions.
+
+This uses Edge/Chrome's Gamepad API locally. A controller may need a button press
+before the browser exposes it, and the browser may not expose every Windows HID
+interface. Missing interfaces are not assigned fake slots; use manual inspection
+when they are unavailable. Controller observation is disabled in FPS.
+
+### Hiding buttons and axes
+
+Use **Hide this control** in a control's details to remove it from the Controls
+list, and **Hide** on a detected input to stop showing it during observation
+(for example, a noisy axis). Hidden detected inputs never take your selection.
+Tick **Show hidden …** to see hidden items (marked dashed), then unhide them
+one by one or with **Unhide all**. Exact-input inspection still opens a hidden
+control.
+
+Hiding only changes this view. It never changes XML, bindings, calibration,
+suggestions or exports. Choices are saved in `data\inspector-preferences.json`.
+Detected inputs are remembered by browser device name, browser index, and input
+kind and number. If Windows or the browser renumbers devices after a reconnect,
+a hidden detected input may reappear or a different input may be hidden.
+
+## Local files and recovery
+
+`data\workspace.json` stores XML, image anchors, calibration and source metadata.
+Changes autosave; **Save project** flushes immediately. The previous successful
+save is `data\workspace.previous.json`. **Guide & backups** can download/restore
+a portable project JSON. XML exports do not contain visual calibration.
+`data\viewer-preferences.json` holds the controller viewer's slot choices, input
+corrections and photo markers; delete it to reset them.
+
+The server uses atomic workspace replacement and rejects stale multi-tab writes.
+Use one editing tab. If autosave fails, download a project backup before reloading
+or closing. If the on-disk workspace is corrupt, the server stops rather than
+overwriting it: preserve the corrupt file, and copy a valid previous save to
+`workspace.json`. To restore a downloaded project via the UI, first move the
+corrupt workspace aside and restart.
+
+The only writable files are in the app's data directory; the game profiles and
+third-party editor installation are never written. Runtime requests stay on
+127.0.0.1. No profile data or telemetry is sent externally.
+
+## Images and limitations
+
+Real device photographs are extracted from GPL-2.0
+[Joystick Diagrams](https://github.com/Rexeh/joystick-diagrams) templates.
+Original SVGs and the complete license are in `public\assets\source`; full
+attribution and the pinned source revision are in the app's **Device images &
+GPL license** page. `tools\extract-images.mjs` reproduces the extraction.
+This application's source is GPL-2.0-only.
+
+The Orion photographs show the F-16EX grip with the shaker kit, including the
+left thumb hat. The unavailable Z-axis adapter is omitted from the diagram.
+Existing projects and older backups receive the new uncalibrated thumb/shaker
+anchors and lose only the retired adapter anchor; existing XML bindings, other
+calibration, custom anchor positions and non-Orion anchor IDs are preserved.
+The MFD photograph is the generic Unit1 template shared visually by L/R, not a
+claim of exact variant. All initial anchors are uncalibrated. Positions and
+physical labels are editable; input numbers are never taken from diagram labels.
+Some HID interfaces may not appear in the browser controller monitor. Manual
+calibration from a LIVE export works without browser controller support.
+
+XML and browser tests do **not** prove that Star Citizen accepts the exported
+layout. In-game import, runtime slot order and physical actuation must be verified
+in LIVE. The initially saved profile predates the installed LIVE version, so a
+fresh in-game export is preferable when configuring recently added actions.
+
+## Development checks
+
+`npm install` then `npm test` runs model and actual browser interaction tests in
+installed Microsoft Edge. Tests start an isolated server on port 4174 and write
+only to `test-results\workspace`. The real LIVE round-trip test is skipped if
+the two local input XML files are absent. All other tests use synthetic fixtures;
+controller-viewer tests use mocked browser gamepads, not real hardware.
+Runtime itself has no npm dependencies.

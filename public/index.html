@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SC Control Assistant</title>
+  <link rel="stylesheet" href="/viewer.css">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <script type="module" src="/viewer.js"></script>
+</head>
+<body class="viewer">
+  <header>
+    <h1>SC Control Assistant</h1>
+    <nav id="devices" aria-label="Controllers"></nav>
+    <div class="header-tools">
+      <label>Bindings from <select id="source"><option value="active">Active LIVE profile</option><option value="workspace">Editor project</option></select></label>
+      <span id="sourceInfo" class="muted"></span>
+      <details class="menu"><summary>Reference pages</summary><div><a href="/legacy/editor.html">Old binding editor</a><a href="/legacy/controls.html">Old control inspector</a><a href="/credits.html" target="_blank" rel="noreferrer">Image credits &amp; GPL</a></div></details>
+    </div>
+  </header>
+  <main>
+    <section id="stage" aria-label="Controller picture">
+      <div id="views"></div>
+      <div id="photo"><img id="deviceImage" alt="" draggable="false"><div id="markers"></div></div>
+      <p id="placeHint" hidden>Click the photo where this control is. <button id="cancelPlace" type="button">Cancel</button></p>
+    </section>
+    <aside id="panel" aria-live="polite"></aside>
+  </main>
+  <footer>
+    <span id="padStatus" class="muted">Waiting for controllers…</span>
+    <div id="recent" aria-label="Recently pressed"></div>
+  </footer>
+  <div id="toast" role="status" hidden></div>
+</body>
+</html>

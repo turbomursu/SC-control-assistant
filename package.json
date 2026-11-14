@@ -1,0 +1,16 @@
+{
+  "name": "sc-control-assistant",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Offline, XML-preserving Star Citizen LIVE binding workbench",
+  "license": "GPL-2.0-only",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "playwright test",
+    "images": "node tools/extract-images.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.58.2"
+  }
+}

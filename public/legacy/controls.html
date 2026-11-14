@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Control inspector · SC Control Assistant</title>
+  <link rel="stylesheet" href="/legacy/style.css"><link rel="stylesheet" href="/legacy/controls.css">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg"><script type="module" src="/legacy/controls.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="brand-mark">SC</span><div><h1>Control inspector</h1><span class="eyebrow">BUTTONS, AXES &amp; REFERENCE LAYOUTS</span></div></div>
+    <div class="toolbar"><a class="button" href="/legacy/editor.html">Binding editor</a><button id="refreshControls">Refresh saved project</button></div>
+  </header>
+  <section class="projectbar"><strong id="inspectorSource">Loading project...</strong><span>Read-only inspection · suggestions require review in the editor</span></section>
+  <div id="controlMessage" role="status" hidden></div>
+  <section class="explorer-filters">
+    <label>SC device / slot<select id="controlSlot"></select></label>
+    <label>Input kind<select id="controlKind"><option value="">Buttons, axes and keys</option><option value="button">Buttons / hats / mouse</option><option value="axis">Axes</option><option value="key">Keyboard keys</option></select></label>
+    <label>Search control or bound action<input id="controlSearch" type="search" placeholder="button20, mining, thumb..."></label>
+    <label>Suggestion situation<select id="suggestionSituation"><option value="">All situations</option></select></label>
+  </section>
+  <section class="live-observation" aria-labelledby="liveTitle">
+    <div class="panel-heading">
+      <h2 id="liveTitle">Observe controller inputs</h2>
+      <div class="toolbar">
+        <button id="startObservation">Start observing</button>
+        <button id="stopObservation" disabled>Stop observing</button>
+        <button id="resetObservation" disabled>Clear / reset axis baseline</button>
+      </div>
+    </div>
+    <p class="hint">Keep this page focused and move a control. All detected inputs stay selectable, including simultaneous presses and movements. Choosing one never lets other activity take over your selection.</p>
+    <p class="warning">Browser button/axis indices are NOT SC input numbers or jsN slots. Only browser-exposed interfaces can be observed; press a controller button to make it visible. Axes are measured from their position when observation starts.</p>
+    <label class="observation-threshold">Axis movement threshold <input id="axisThreshold" type="number" min="0.01" max="0.95" step="0.01" value="0.15"></label>
+    <div class="hidden-tools"><label><input id="showHiddenObserved" type="checkbox"> Show hidden detected inputs</label><span id="hiddenObservedCount" class="pill"></span><button id="unhideObserved" type="button">Unhide all detected</button></div>
+    <p id="observationStatus" role="status">Observation is off. No bindings will be changed.</p>
+    <div id="observedInputs" role="radiogroup" aria-label="Choose the relevant observed input"></div>
+    <form id="observedInputForm" hidden>
+      <strong id="observedSelection"></strong>
+      <label>Verified Star Citizen input for this control
+        <input id="observedScInput" list="observedScInputs" placeholder="Enter verified jsN_buttonN, jsN_hatN_direction or jsN_x" required>
+      </label>
+      <datalist id="observedScInputs"></datalist>
+      <label><input id="observedConfirmed" type="checkbox" required> I verified this exact SC slot and input in LIVE; it is not inferred from browser indices.</label>
+      <button type="submit" id="inspectObserved">Inspect verified input</button>
+      <p class="hint">This only selects the input in the inspector. Confirmed associations last until observation is restarted, the project is refreshed, or the interface disconnects. No XML or calibration is edited. Browser axes may encode hats: verify each hat direction separately.</p>
+    </form>
+  </section>
+  <main class="control-workbench">
+    <aside class="control-list-panel">
+      <div class="panel-heading"><h2>Controls</h2><span id="controlTotal" class="pill"></span></div>
+      <p class="hint">Inputs observed in your saved XML or calibrated anchors. This is not a hardware inventory.</p>
+            <div class="hidden-tools"><label><input id="showHiddenControls" type="checkbox"> Show hidden controls</label><span id="hiddenControlCount" class="pill"></span><button id="unhideControls" type="button">Unhide all controls</button></div>
+      <div id="controlList"></div>
+      <form id="inspectInputForm"><label>Inspect another exact SC input<input id="inspectInput" placeholder="js2_button30 or js1_x" required></label><button type="submit">Inspect input</button></form>
+    </aside>
+    <section class="control-detail">
+      <div id="controlIdentity"></div>
+      <h2>Actions bound here</h2>
+      <p class="hint">All contexts are shown. Reused inputs are not automatically conflicts; per-device blank overrides are not physical controls.</p>
+      <div id="boundActions"></div>
+      <div class="panel-heading suggestions-heading"><h2>Suggestions from other layouts</h2><span id="suggestionCount" class="pill"></span></div>
+      <p class="hint">Evidence-ranked ideas, not verified ergonomics or LIVE defaults. Axes are compared only with axes; button numbers and jsN slots do not establish physical equivalence. Only action IDs already present in your imported profile are suggested.</p>
+      <label class="reference-match"><input type="checkbox" id="productOnly"> Only same-product, same-logical-input examples (still verify the interface)</label>
+      <div id="suggestions"></div>
+    </section>
+    <aside class="references-panel">
+      <h2>Reference configurations</h2>
+      <p class="hint">Uses the previous LIVE export and installed example layouts, read-only. Uncheck a file to exclude its evidence. No profiles are sent online.</p>
+      <label class="button">Add reference XML<input id="addReference" type="file" accept=".xml" multiple hidden></label>
+      <div id="referenceStatus" role="status"></div><div id="referenceList"></div>
+      <p class="hint">Added files are stored separately in data\references.json and never merged into your profile. Installed examples may target older game versions or other hardware.</p>
+    </aside>
+  </main>
+</body>
+</html>
