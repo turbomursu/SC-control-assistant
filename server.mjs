@@ -1,5 +1,5 @@
 import http from 'node:http';
-import { readFile, writeFile, mkdir, rename, copyFile, stat } from 'node:fs/promises';
+import { readFile, writeFile, mkdir, rename, copyFile, stat, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomUUID, createHash } from 'node:crypto';
@@ -17,6 +17,8 @@ const sources = {
   active: path.join(live, 'user', 'client', '0', 'Profiles', 'default', 'actionmaps.xml'),
   exported: path.join(live, 'user', 'client', '0', 'controls', 'mappings', 'layout_290806_exported.xml')
 };
+// Layouts exported from the game (Options > Keybindings > Control profiles > Save). Listed for comparison only; never written.
+const mappingsDir = process.env.SC_EDITOR_MAPPINGS || path.join(live, 'user', 'client', '0', 'controls', 'mappings');
 const examplesDir = String.raw`C:\Users\hemuli\AppData\Local\Programs\Star Citizen Profile Editor\example-profiles`;
 const referenceSources = [
   { id: 'live-export', kind: 'Previous LIVE export', path: sources.exported },
@@ -71,9 +73,10 @@ const viewerPatterns = {
   slot: /^js[1-9]\d{0,2}$/,
   input: /^js[1-9]\d{0,2}_[a-z0-9_]{1,40}$/,
   device: /^[a-z][a-z0-9-]{1,30}$/,
-  spot: /^[a-z][a-z0-9-]{1,40}$/
+  spot: /^[a-z][a-z0-9-]{1,40}$/,
+  compare: /^(?:(?:mappings|exports):[^\\/:*?"<>|\r\n]{1,200}\.xml|imported:[0-9a-f]{64})$/i
 };
-let viewerPreferences = { version: 1, source: 'active', pads: {}, inputs: {}, markers: {} };
+let viewerPreferences = { version: 1, source: 'active', pads: {}, inputs: {}, markers: {}, compare: ['', ''] };
 let viewerWrites = Promise.resolve();
 function validViewer(value) {
   const record = (object, keyPattern, check) => object && typeof object === 'object' && !Array.isArray(object) &&
@@ -85,9 +88,11 @@ function validViewer(value) {
     record(value.markers, viewerPatterns.physical, marker => marker && typeof marker.device === 'string' && viewerPatterns.device.test(marker.device) &&
       Number.isInteger(marker.view) && marker.view >= 0 && marker.view < 8 && percent(marker.x) && percent(marker.y) &&
       (marker.spot === undefined || (typeof marker.spot === 'string' && viewerPatterns.spot.test(marker.spot))) &&
-      Object.keys(marker).length === (marker.spot === undefined ? 4 : 5));
+      Object.keys(marker).length === (marker.spot === undefined ? 4 : 5)) &&
+    (value.compare === undefined || (Array.isArray(value.compare) && value.compare.length === 2 &&
+      value.compare.every(id => id === '' || (typeof id === 'string' && viewerPatterns.compare.test(id)))));
   if (!ok) throw Object.assign(new Error('Invalid controller viewer preferences.'), { status: 400 });
-  return { version: 1, source: value.source, pads: value.pads, inputs: value.inputs, markers: value.markers };
+  return { version: 1, source: value.source, pads: value.pads, inputs: value.inputs, markers: value.markers, compare: value.compare || ['', ''] };
 }
 try {
   viewerPreferences = validViewer(JSON.parse(await readFile(viewerFile, 'utf8')));
@@ -98,6 +103,37 @@ try {
   inspectorPreferences = validPreferences(JSON.parse(await readFile(preferencesFile, 'utf8')));
 } catch (error) {
   if (error.code !== 'ENOENT') throw new Error(`Cannot load ${preferencesFile}; preserve it, then fix or remove it.`, { cause: error });
+}
+
+// Layout files the viewer can compare against the active profile: the game's export folder, this tool's exports and
+// XML the user imported into the reference library. Folder files are read-only and looked up by exact directory entry.
+const layoutFolders = { mappings: () => mappingsDir, exports: () => exportDir };
+async function folderLayouts(kind) {
+  const dir = layoutFolders[kind]();
+  let names;
+  try { names = await readdir(dir); } catch (error) { if (error.code === 'ENOENT') return []; throw error; }
+  const items = await Promise.all(names.filter(name => /\.xml$/i.test(name) && viewerPatterns.compare.test(`${kind}:${name}`)).map(async name => {
+    try {
+      const info = await stat(path.join(dir, name));
+      return info.isFile() ? { id: `${kind}:${name}`, name, kind, modified: info.mtime.toISOString() } : null;
+    } catch { return null; }
+  }));
+  return items.filter(Boolean).sort((a, b) => b.modified.localeCompare(a.modified));
+}
+async function comparableLayout(id) {
+  const match = /^(mappings|exports|imported):(.+)$/.exec(id || '');
+  if (!match || !viewerPatterns.compare.test(id)) throw Object.assign(new Error('Unknown layout.'), { status: 400 });
+  const [, kind, name] = match;
+  if (kind === 'imported') {
+    const item = importedReferences.find(reference => reference.id === name);
+    if (!item) throw Object.assign(new Error('That imported layout was removed.'), { status: 404 });
+    return { id, name: item.name, kind, modified: item.modified, xml: item.xml };
+  }
+  const item = (await folderLayouts(kind)).find(entry => entry.name === name);
+  if (!item) throw Object.assign(new Error(`${name} is no longer in its folder.`), { status: 404 });
+  const file = path.join(layoutFolders[kind](), name);
+  if ((await stat(file)).size > 4 * 1024 * 1024) throw Object.assign(new Error('Layout file is too large (4 MB limit).'), { status: 413 });
+  return { ...item, xml: await readFile(file, 'utf8') };
 }
 
 async function writeReferences(items) {
@@ -261,6 +297,14 @@ const server = http.createServer(async (req, res) => {
       preferenceWrites = write;
       await write;
       return send(res, 200, inspectorPreferences);
+    }
+    if (req.method === 'GET' && url.pathname === '/api/layouts') {
+      const [mappings, exports] = await Promise.all([folderLayouts('mappings'), folderLayouts('exports')]);
+      const imported = importedReferences.map(item => ({ id: `imported:${item.id}`, name: item.name, kind: 'imported', modified: item.modified }));
+      return send(res, 200, { items: [...mappings, ...imported, ...exports], mappingsDir });
+    }
+    if (req.method === 'GET' && url.pathname === '/api/layouts/xml') {
+      return send(res, 200, await comparableLayout(url.searchParams.get('id')));
     }
     if (req.method === 'GET' && url.pathname === '/api/reference-layouts') {
       const results = await Promise.all(referenceSources.map(async source => {

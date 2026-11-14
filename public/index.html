@@ -15,6 +15,13 @@
     <div class="header-tools">
       <label>Bindings from <select id="source"><option value="active">Active LIVE profile</option><option value="workspace">Editor project</option></select></label>
       <span id="sourceInfo" class="muted"></span>
+      <div class="compare-bar" role="group" aria-label="Compare layouts">
+        <span>Compare with</span>
+        <select id="compareA" aria-label="Compare layout A"></select>
+        <select id="compareB" aria-label="Compare layout B"></select>
+        <button id="importLayout" type="button" title="Import exported control mapping XML files into this tool">Import XML…</button>
+        <input id="importFile" type="file" accept=".xml,text/xml,application/xml" multiple hidden>
+      </div>
       <details class="menu"><summary>Reference pages</summary><div><a href="/legacy/editor.html">Old binding editor</a><a href="/legacy/controls.html">Old control inspector</a><a href="/credits.html" target="_blank" rel="noreferrer">Image credits &amp; GPL</a></div></details>
     </div>
   </header>

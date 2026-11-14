@@ -17,7 +17,7 @@ export default defineConfig({
   webServer: {
     command: 'node server.mjs',
     url: 'http://127.0.0.1:4174/api/health',
-    env: { SC_EDITOR_PORT: '4174', SC_EDITOR_DATA: path.resolve('test-results', 'workspace'), SC_EDITOR_HID: 'off' },
+    env: { SC_EDITOR_PORT: '4174', SC_EDITOR_DATA: path.resolve('test-results', 'workspace'), SC_EDITOR_HID: 'off', SC_EDITOR_MAPPINGS: path.resolve('test-results', 'mappings') },
     reuseExistingServer: false
   }
 });

@@ -83,16 +83,20 @@ export function boundTo(layout, input) {
 }
 
 const guidOf = usb => `{${usb.slice(5)}${usb.slice(0, 4)}-`.toUpperCase();
+// Slots whose device identity (options Product GUID) is this USB product.
+export function productSlots(slots, usb) {
+  return usb === '0000:0000' ? [] : slots.filter(slot => slot.products.some(product => product.toUpperCase().includes(guidOf(usb))));
+}
 
 export function resolveControl({ layout, slots, key, prefs }) {
   const { pad, physical } = parsePhysicalKey(key);
   const identity = identityFromKey(pad);
   const token = physicalToken(physical);
-  const productSlots = identity.usb === '0000:0000' ? [] : slots.filter(slot => slot.products.some(product => product.toUpperCase().includes(guidOf(identity.usb))));
+  const matching = productSlots(slots, identity.usb);
   const unresolved = slots.filter(slot => !slot.products.length);
   const option = slot => ({ slot: slot.id, unresolved: !slot.products.length, count: token ? boundTo(layout, `${slot.id}_${token}`).length : 0 });
-  const candidates = productSlots.map(option);
-  const others = slots.filter(slot => !productSlots.includes(slot)).sort((a, b) => unresolved.includes(b) - unresolved.includes(a)).map(option);
+  const candidates = matching.map(option);
+  const others = slots.filter(slot => !matching.includes(slot)).sort((a, b) => unresolved.includes(b) - unresolved.includes(a)).map(option);
   const result = { key, identity, physical, token, candidates, others, input: null, slot: null, slotSource: 'unknown', inputSource: 'numbering' };
   const manual = prefs.inputs?.[key];
   if (manual) Object.assign(result, { input: manual, slot: parseInput(manual)?.device || null, slotSource: 'manual', inputSource: 'manual' });
@@ -125,6 +129,46 @@ export function groupBound(bound, overrides = {}) {
 }
 
 export const mapLabel = map => map.replace(/_/g, ' ').replace(/^./, c => c.toUpperCase());
+
+// The same physical control in another layout. jsN numbering can differ between exports, so if this jsN is not the
+// controller's product there but exactly one slot is, that slot is used; otherwise the same jsN, with a warning.
+export function comparedInput(result, slots, usb) {
+  if (!result.input || !result.slot) return { input: null, slot: null, note: '' };
+  const suffix = result.input.slice(result.slot.length);
+  const matching = productSlots(slots, usb);
+  const here = slots.find(slot => slot.id === result.slot);
+  if (matching.some(slot => slot.id === result.slot)) return { input: result.input, slot: result.slot, note: '' };
+  if (matching.length === 1) {
+    const slot = matching[0].id;
+    return { input: `${slot}${suffix}`, slot, note: `${slot} here: the only slot with this product` };
+  }
+  const note = matching.length ? `${matching.length} slots have this product; same ${result.slot} assumed`
+    : !here ? `${result.slot} is not listed in this layout; same slot assumed`
+      : here.products.length ? `${result.slot} is a different product here` : `${result.slot} has no device identity here; same slot assumed`;
+  return { input: result.input, slot: result.slot, note, warn: true };
+}
+
+// One row per action bound to the control in any compared layout; cells hold that layout's bindings (or null).
+export function compareRows(columns, overrides = {}) {
+  const rows = new Map();
+  columns.forEach((column, index) => {
+    for (const entry of column.bound) {
+      const key = `${entry.action.map}/${entry.action.name}`;
+      if (!rows.has(key)) rows.set(key, { key, action: entry.action, entry, cells: columns.map(() => null) });
+      (rows.get(key).cells[index] ??= []).push(entry);
+    }
+  });
+  const signature = cell => cell ? cell.map(entry => bindingTags(entry).join(',')).sort().join('|') : null;
+  const groups = groupBound([...rows.values()].map(row => ({ ...row.entry, row })), overrides);
+  return groups.map(group => ({
+    ...group,
+    items: group.items.map(item => {
+      const { row } = item;
+      const usable = row.cells.filter((_, index) => !columns[index].error);
+      return { ...row, situations: item.situations, differs: new Set(usable.map(signature)).size > 1 };
+    })
+  }));
+}
 export function bindingTags(entry) {
   const tags = [];
   if (entry.multiTap === '2' || /double/.test(entry.activationMode)) tags.push('double tap');

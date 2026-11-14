@@ -3,7 +3,7 @@ import { devices, initialAnchors } from './devices.js';
 import { slotIdentities } from './controls-model.js';
 import {
   hatAxis, hatDirections, padKey, physicalKey, parsePhysicalKey, identityFromKey, physicalName,
-  resolveControl, groupBound, groupOrder, mapLabel, bindingTags
+  resolveControl, groupBound, groupOrder, mapLabel, bindingTags, boundTo, comparedInput, compareRows
 } from './viewer-model.js';
 
 const $ = selector => document.querySelector(selector);
@@ -11,7 +11,11 @@ let layout = null;
 let slots = [];
 let overrides = {};
 let anchors = [];
-let prefs = { version: 1, source: 'active', pads: {}, inputs: {}, markers: {} };
+let prefs = { version: 1, source: 'active', pads: {}, inputs: {}, markers: {}, compare: ['', ''] };
+// Layouts compared side by side with the bindings source: [A, B], each { id, name, layout, slots } or { id, name, error }.
+let layoutList = [];
+const compared = [null, null];
+const comparedCache = new Map();
 let selectedDevice = devices[0].id;
 let selectedView = 0;
 let current = null;
@@ -75,6 +79,154 @@ async function loadBindings() {
     $('#sourceInfo').textContent = 'Could not read bindings';
   }
   render();
+}
+
+// ---------- Layout comparison ----------
+const kindNames = { mappings: 'Exported from the game (LIVE)', imported: 'Imported into this tool', exports: 'Saved by this tool' };
+function shortLayoutName(name = '') {
+  return name.replace(/\.xml$/i, '').replace(/^layout_/i, '').replace(/_exported$/i, '') || name;
+}
+async function loadLayoutList() {
+  try { layoutList = (await api('/api/layouts')).items; } catch (error) { layoutList = []; toast(error.message, true); }
+  renderCompareSelects();
+}
+function renderCompareSelects() {
+  ['#compareA', '#compareB'].forEach((selector, index) => {
+    const select = $(selector);
+    const value = prefs.compare?.[index] || '';
+    const none = el('option', '', index ? '— B: none —' : '— A: none —');
+    none.value = '';
+    const groups = Object.entries(kindNames).map(([kind, name]) => {
+      const group = el('optgroup');
+      group.label = name;
+      for (const item of layoutList.filter(entry => entry.kind === kind)) {
+        const option = el('option', '', `${index ? 'B' : 'A'}: ${shortLayoutName(item.name)} · ${new Date(item.modified).toLocaleDateString()}`);
+        option.value = item.id; option.title = item.name;
+        group.append(option);
+      }
+      return group;
+    }).filter(group => group.children.length);
+    const missing = value && !layoutList.some(item => item.id === value) ? [Object.assign(el('option', '', `${index ? 'B' : 'A'}: ${shortLayoutName(value.replace(/^\w+:/, ''))} (missing)`), { value })] : [];
+    select.replaceChildren(none, ...missing, ...groups);
+    select.value = value;
+    select.classList.toggle('active-compare', Boolean(value));
+    select.title = value ? layoutList.find(item => item.id === value)?.name || value : 'Choose an exported layout to compare';
+  });
+}
+async function loadCompared() {
+  await Promise.all([0, 1].map(async index => {
+    const id = prefs.compare?.[index] || '';
+    if (!id) { compared[index] = null; return; }
+    if (!comparedCache.has(id)) {
+      try {
+        const item = await api(`/api/layouts/xml?id=${encodeURIComponent(id)}`);
+        const parsed = new Layout(item.xml);
+        comparedCache.set(id, { id, name: item.name, layout: parsed, slots: slotIdentities(parsed) });
+      } catch (error) {
+        return void (compared[index] = { id, name: id.replace(/^\w+:/, ''), error: error.message });
+      }
+    }
+    compared[index] = comparedCache.get(id);
+  }));
+  document.body.classList.toggle('comparing', compared.some(Boolean));
+  render();
+}
+async function setCompare(index, id) {
+  const compare = [...(prefs.compare || ['', ''])];
+  compare[index] = id;
+  prefs = { ...prefs, compare };
+  await savePrefs();
+  renderCompareSelects();
+  await loadCompared();
+}
+async function importLayouts(files) {
+  const added = [];
+  for (const file of files) {
+    const xml = await file.text();
+    try { new Layout(xml); } catch (error) { throw new Error(`${file.name}: ${error.message}`); }
+    const item = await api('/api/reference-layouts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: file.name, xml }) });
+    added.push(`imported:${item.id}`);
+  }
+  await loadLayoutList();
+  const compare = [...(prefs.compare || ['', ''])];
+  for (const id of added.slice(-2)) {
+    if (compare.includes(id)) continue;
+    const empty = compare.indexOf('');
+    compare[empty >= 0 ? empty : 1] = id;
+  }
+  prefs = { ...prefs, compare };
+  await savePrefs();
+  renderCompareSelects();
+  await loadCompared();
+  toast(`Imported ${added.length} layout${added.length === 1 ? '' : 's'} into this tool (stored in data\\references.json; game files untouched).`);
+}
+$('#compareA').addEventListener('change', event => setCompare(0, event.target.value).catch(error => toast(error.message, true)));
+$('#compareB').addEventListener('change', event => setCompare(1, event.target.value).catch(error => toast(error.message, true)));
+$('#importLayout').addEventListener('click', () => $('#importFile').click());
+$('#importFile').addEventListener('change', event => {
+  const files = [...event.target.files];
+  event.target.value = '';
+  if (files.length) importLayouts(files).catch(error => { toast(error.message, true); loadLayoutList(); });
+});
+
+function renderComparison(result) {
+  const section = el('section', 'compare');
+  const base = prefs.source === 'workspace' && $('#source').value === 'workspace' ? 'Project' : 'LIVE';
+  const columns = [{ letter: '', name: base, title: $('#sourceInfo').textContent, input: result.input, note: '', bound: result.bound }];
+  compared.forEach((other, index) => {
+    if (!other) return;
+    const letter = index ? 'B' : 'A';
+    if (other.error) { columns.push({ letter, name: shortLayoutName(other.name), title: other.name, error: other.error, input: null, note: other.error, warn: true, bound: [] }); return; }
+    const mapped = comparedInput(result, other.slots, result.identity.usb);
+    columns.push({ letter, name: shortLayoutName(other.name), title: other.name, ...mapped, bound: boundTo(other.layout, mapped.input) });
+  });
+  const groups = compareRows(columns, overrides);
+  const rows = groups.flatMap(group => group.items);
+  const differing = rows.filter(row => row.differs).length;
+  section.append(el('h3', '', rows.length
+    ? `${rows.length} action${rows.length === 1 ? '' : 's'} across ${columns.length} layouts · ${differing ? `${differing} differ${differing === 1 ? 's' : ''}` : 'all the same'}`
+    : `Nothing explicitly bound here in any of the ${columns.length} layouts`));
+  const table = el('table');
+  const headRow = el('tr');
+  headRow.append(el('th', '', 'Action'));
+  for (const column of columns) {
+    const th = el('th', 'col');
+    th.title = column.title || '';
+    th.append(el('span', '', column.letter ? `${column.letter} · ${column.name}` : column.name));
+    const small = el('small');
+    small.append(el('code', '', column.input || '—'));
+    th.append(small);
+    if (column.note) th.append(el('small', column.warn ? 'warn-text' : 'muted', column.note));
+    headRow.append(th);
+  }
+  const thead = el('thead'); thead.append(headRow);
+  const tbody = el('tbody');
+  for (const group of groups) {
+    const groupRow = el('tr', `group-row group-${group.id}`);
+    const th = el('th', '', group.name); th.colSpan = columns.length + 1;
+    groupRow.append(th);
+    tbody.append(groupRow);
+    for (const row of group.items) {
+      const tr = el('tr', row.differs ? 'differs' : '');
+      tr.dataset.action = row.key;
+      const name = el('td');
+      name.append(el('span', 'action-name', label(row.action.name)), el('span', 'action-meta', mapLabel(row.action.map)));
+      name.title = row.key;
+      tr.append(name);
+      row.cells.forEach((cell, index) => {
+        if (columns[index].error) { tr.append(el('td', 'cell na', 'n/a')); return; }
+        const td = el('td', `cell ${cell ? 'yes' : 'no'}`, cell ? '✓' : '—');
+        td.title = cell ? cell.map(entry => entry.input).join(', ') : `Not bound to ${columns[index].input || 'this input'}`;
+        if (cell) for (const tag of new Set(cell.flatMap(entry => bindingTags(entry)))) td.append(' ', el('span', 'tag', tag));
+        tr.append(td);
+      });
+      tbody.append(tr);
+    }
+  }
+  table.append(thead, tbody);
+  if (rows.length) section.append(table);
+  section.append(el('p', 'hint', 'Compares explicit, nonblank rebinds only; game defaults absent from an XML are not shown. Situation groups are inferred from action maps. A layout\'s jsN numbering is matched by device product where its options identify one.'));
+  return section;
 }
 
 // ---------- Controller polling ----------
@@ -419,6 +571,7 @@ function renderPanel() {
 
   const list = el('section', 'bound');
   if (!result.input) list.append(el('p', 'muted', 'Choose the SC slot to see bound actions.'));
+  else if (compared.some(Boolean)) list.append(renderComparison(result));
   else if (!result.bound.length) list.append(el('p', 'empty', `Nothing is explicitly bound to ${result.input} in this profile.`));
   else {
     list.append(el('h3', '', `${result.bound.length} bound action${result.bound.length === 1 ? '' : 's'}`));
@@ -512,6 +665,8 @@ async function init() {
   render();
   connectNative();
   await loadBindings();
+  renderCompareSelects();
+  loadLayoutList().then(loadCompared).catch(error => toast(error.message, true));
   requestAnimationFrame(sample);
 }
 init();

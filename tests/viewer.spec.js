@@ -264,3 +264,57 @@ test('invalid viewer preferences are rejected and legacy reference pages still o
   await page.goto('/legacy/editor.html');
   await expect(page.locator('#saveStatus')).not.toContainText('Starting');
 });
+
+test('exported layouts can be imported and compared with the bindings source for the pressed control', async ({ page, request }) => {
+  const header = products => products.map(([instance, product]) => `<options type="joystick" instance="${instance}" Product="${product}"/>`).join('');
+  const layoutA = `<ActionMaps version="1" optionsVersion="2" rebindVersion="2" profileName="old">${header([[1, orion], [4, orion]])}
+ <actionmap name="seat_general"><action name="v_operator_mode_cycle_forward"><rebind input="js1_button20"/></action></actionmap>
+ <actionmap name="spaceship_targeting"><action name="v_target_cycle_all_fwd"><rebind input="js1_button20"/></action></actionmap>
+</ActionMaps>`;
+  // Friend's export numbers the Orion as js5; the comparison follows the product, not the jsN.
+  const layoutB = `<ActionMaps version="1" optionsVersion="2" rebindVersion="2" profileName="friend">${header([[5, orion], [2, 'TWCS {B687044F-0000-0000-0000-504944564944}']])}
+ <actionmap name="spaceship_movement"><action name="v_master_mode_cycle_long"><rebind input="js5_button20" activationMode="double_tap"/></action></actionmap>
+ <actionmap name="seat_general"><action name="v_operator_mode_cycle_forward"><rebind input="js5_button20"/></action></actionmap>
+ <actionmap name="spaceship_weapons"><action name="v_attack1"><rebind input="js1_button20"/></action></actionmap>
+</ActionMaps>`;
+  const { mkdir, writeFile } = await import('node:fs/promises');
+  const mappings = (await import('node:path')).resolve('test-results', 'mappings');
+  await mkdir(mappings, { recursive: true });
+  await writeFile(`${mappings}/layout_old_exported.xml`, layoutA);
+  await page.reload();
+  await expect(page.locator('#compareA option[value="mappings:layout_old_exported.xml"]')).toHaveText(/^A: old · /);
+  await page.locator('#compareA').selectOption('mappings:layout_old_exported.xml');
+  await page.locator('#importFile').setInputFiles({ name: 'layout_friend_exported.xml', mimeType: 'text/xml', buffer: Buffer.from(layoutB) });
+  await expect(page.locator('#compareB option:checked')).toHaveText(/^B: friend · /);
+  await expect(page.locator('#compareB optgroup[label="Imported into this tool"] option', { hasText: 'friend' })).toHaveCount(1);
+
+  await press(page, 0, 19);
+  const head = page.locator('.compare thead th');
+  await expect(head.nth(1)).toContainText('Project');
+  await expect(head.nth(1).locator('code')).toHaveText('js1_button20');
+  await expect(head.nth(2)).toContainText('A · old');
+  await expect(head.nth(2).locator('code')).toHaveText('js1_button20');
+  await expect(head.nth(3)).toContainText('B · friend');
+  await expect(head.nth(3).locator('code')).toHaveText('js5_button20');
+  await expect(head.nth(3)).toContainText('js5 here: the only slot with this product');
+  await expect(page.locator('.compare h3')).toHaveText('3 actions across 3 layouts · 2 differ');
+  const row = name => page.locator(`.compare tr[data-action="${name}"] td`);
+  await expect(row('spaceship_movement/v_master_mode_cycle_long')).toHaveText(['Master Mode Cycle Long' + 'Spaceship movement', '✓ delayed press', '—', '✓ double tap']);
+  await expect(row('seat_general/v_operator_mode_cycle_forward')).toHaveText(['Operator Mode Cycle Forward' + 'Seat general', '✓', '✓', '✓']);
+  await expect(row('spaceship_targeting/v_target_cycle_all_fwd')).toHaveText(['Target Cycle All Fwd' + 'Spaceship targeting', '—', '✓', '—']);
+  await expect(page.locator('.compare tr.differs')).toHaveCount(2);
+  await expect(page.locator('.compare tr[data-action="spaceship_weapons/v_attack1"]')).toHaveCount(0);
+
+  // Choices persist; clearing A leaves the two-way comparison.
+  await page.reload();
+  await expect(page.locator('#compareA')).toHaveValue('mappings:layout_old_exported.xml');
+  await page.locator('#compareA').selectOption('');
+  await press(page, 0, 19);
+  await expect(page.locator('.compare thead th')).toHaveCount(3);
+  await expect(page.locator('.compare h3')).toHaveText('2 actions across 2 layouts · 1 differs');
+
+  // Only listed folder files and imported references can be read; nothing outside those folders.
+  expect((await request.get('/api/layouts/xml?id=' + encodeURIComponent('mappings:..\\..\\workspace.json.xml'))).status()).toBe(400);
+  expect((await request.get('/api/layouts/xml?id=mappings:layout_missing.xml')).status()).toBe(404);
+  expect((await request.put('/api/viewer-preferences', { data: { version: 1, source: 'active', pads: {}, inputs: {}, markers: {}, compare: ['mappings:../x.xml', ''] } })).status()).toBe(400);
+});

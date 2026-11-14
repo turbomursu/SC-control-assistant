@@ -62,6 +62,27 @@ modifier combos are tagged. Recent presses are chips in the footer.
 
 Viewer choices are stored in `data\viewer-preferences.json`; it never edits XML.
 
+### Comparing layouts
+
+**Compare with A / B** (header) puts up to two other layouts beside the bindings
+source. Press a control and the panel becomes a table: one row per action bound to
+that control in any of the layouts, one column per layout (✓ with activation tags,
+or —). Rows that differ are highlighted, and the heading counts them.
+
+- The pickers list every XML in the game's export folder
+  (`LIVE\user\client\0\controls\mappings`, read-only, newest first), layouts
+  imported into this tool, and layouts this tool saved.
+- **Import XML…** copies chosen exported layout files into the tool's reference
+  library (`data\references.json`) and fills an empty A/B slot. Game files are not
+  touched.
+- jsN numbering can differ between exports. If the control's jsN in another layout
+  isn't that controller's product but exactly one slot is, that slot is used (shown
+  under the column heading); otherwise the same jsN is assumed and a warning
+  says why.
+- Only explicit, nonblank rebinds are compared; game defaults absent from an XML
+  are not shown.
+- The choices are remembered; choose "none" to go back to the plain list.
+
 The previous pages are kept as working references under **Reference pages**:
 `/legacy/editor.html` (binding editor, XML import/export) and
 `/legacy/controls.html` (control inspector).
