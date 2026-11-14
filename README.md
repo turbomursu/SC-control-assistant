@@ -111,6 +111,47 @@ The previous pages are kept as working references under **Reference pages**:
 `/legacy/editor.html` (binding editor, XML import/export) and
 `/legacy/controls.html` (control inspector).
 
+## MFD screen charts
+
+Double-click **MFD Charts.cmd** to show button charts on the MFD1-L and MFD1-R
+screens. A small **MFD charts** window opens on the main screen. It shows live
+status and has Refresh images, Open folder, **Restart** and **Exit** buttons.
+Closing the window only minimizes it. The tray icon has the same commands;
+double-click the icon to bring the window back. Press Esc on a chart to quit.
+
+The tray program does four things:
+
+- Finds the portrait screens. It treats the left one as MFD-L and the right one
+  as MFD-R, then remembers their positions in `data\mfd-charts\displays.json`.
+  If a screen disappears or comes back, it shows a notification.
+- Runs `tools\mfd-charts\mfd-charts.mjs --watch` hidden in the background. That
+  watcher reads the active `actionmaps.xml`, the jsN device list in `Game.log`
+  (including the latest `pp_resortdevices` dump) and your saved button markers.
+- Renders `mfd-l.png` and `mfd-r.png` (one square image the width of the screen)
+  with Edge, but only when something changed.
+- Reloads each chart when its image changes, aligned to the bottom of the screen.
+
+It only reads the game folder. When the game is not running, the charts use the
+last session's log.
+
+Options are passed to the launcher, for example `"MFD Charts.cmd" -Swap`:
+
+- `-Swap` exchanges the left/right roles.
+- `-Left`/`-Right \\.\DISPLAYn` names the screens explicitly.
+- `-Align Top|Center|Bottom` sets the image alignment.
+- `-NotTopMost` stops the charts staying above other windows.
+- `-NoWatcher` shows the images without updating them.
+
+Run `node tools\mfd-charts\mfd-charts.mjs --once` to render the images once.
+
+Limitations:
+
+- Button positions come from the press-to-show markers. A button without a
+  marker sits between its neighbours, or is listed in the centre.
+- Bezel positions are approximate.
+- SimAppPro 4X32 marker numbers are converted as interface #k button b →
+  button 32k+b+1. This conversion is inferred.
+
 ## Binding editor (reference page)
 
 Open `http://127.0.0.1:4173/legacy/editor.html`.

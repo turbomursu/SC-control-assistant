@@ -1,0 +1,109 @@
+// Builds the MFD screen chart PNGs from the running game's configuration and keeps them current.
+//   node tools/mfd-charts/mfd-charts.mjs --once     render once and exit
+//   node tools/mfd-charts/mfd-charts.mjs --watch    poll the profile, Game.log and saved markers; re-render on change
+// Options: --out <dir> (default data/mfd-charts)  --size <px> (default 768)  --interval <s> (default 3)
+//          --sc-root <LIVE folder>  --parent-pid <pid> (exit when that process ends)
+// Reads only: actionmaps.xml, Game.log, data/viewer-preferences.json. Never writes to the game folder.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFile, execFileSync } from 'node:child_process';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { MFDS, parseSlots, parseBindings, parseMarkers, slotFor, buildPage } from './model.mjs';
+
+const APP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const arg = (name, def) => { const i = process.argv.indexOf('--' + name); return i > 0 && process.argv[i + 1] ? process.argv[i + 1] : def; };
+const OUT = path.resolve(APP, arg('out', path.join('data', 'mfd-charts')));
+const SIZE = +arg('size', 768);
+const INTERVAL = +arg('interval', 3) * 1000;
+const SC_ROOT = arg('sc-root', 'C:\\Program Files\\Roberts Space Industries\\StarCitizen\\LIVE');
+const PARENT = +arg('parent-pid', 0);
+const PROFILE = path.join(SC_ROOT, 'user', 'client', '0', 'Profiles', 'default', 'actionmaps.xml');
+const GAME_LOG = path.join(SC_ROOT, 'Game.log');
+const PREFS = path.join(APP, 'data', 'viewer-preferences.json');
+const REFRESH = path.join(OUT, 'refresh.flag');
+const { initialAnchors } = await import(pathToFileURL(path.join(APP, 'public', 'devices.js')).href);
+const EDGE = ['C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe', 'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe']
+  .find(p => fs.existsSync(p));
+
+const stamp = p => { try { const s = fs.statSync(p); return `${s.mtimeMs}:${s.size}`; } catch { return 'missing'; } };
+const gameRunning = () => new Promise(res => execFile('tasklist', ['/FI', 'IMAGENAME eq StarCitizen.exe', '/NH', '/FO', 'CSV'], { windowsHide: true },
+  (e, out) => res(!e && /StarCitizen\.exe/i.test(out))));
+
+function render(html, png) {
+  if (!EDGE) throw new Error('Microsoft Edge was not found; it is needed to render the PNG images.');
+  const htmlFile = png.replace(/\.png$/, '.html'), tmp = png + '.tmp.png';
+  fs.writeFileSync(htmlFile, html);
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'mfd-charts-edge-'));
+  try {
+    execFileSync(EDGE, ['--headless=new', '--disable-gpu', '--hide-scrollbars', '--force-device-scale-factor=1', '--no-first-run',
+      `--user-data-dir=${profile}`, `--window-size=${SIZE},${SIZE}`, `--screenshot=${tmp}`, pathToFileURL(htmlFile).href],
+    { stdio: 'ignore', timeout: 60000, windowsHide: true });
+  } finally { fs.rmSync(profile, { recursive: true, force: true }); }
+  const b = fs.readFileSync(tmp);
+  if (b.readUInt32BE(16) !== SIZE || b.readUInt32BE(20) !== SIZE) throw new Error(`Rendered ${b.readUInt32BE(16)}x${b.readUInt32BE(20)}, expected ${SIZE}x${SIZE}`);
+  fs.renameSync(tmp, png); // atomic replace, so the display never reads a half-written image
+}
+
+let lastSig = null, lastSlots = null;
+const lastHtml = {};
+async function update(force = false) {
+  const running = await gameRunning();
+  const sig = [stamp(PROFILE), stamp(GAME_LOG), stamp(PREFS), running, SIZE].join('|');
+  if (!force && sig === lastSig) return null;
+  lastSig = sig;
+  const status = { updated: new Date().toISOString(), gameRunning: running, profile: PROFILE, gameLog: GAME_LOG, mfds: {}, messages: [] };
+  if (!fs.existsSync(PROFILE)) status.messages.push('Active profile not found: ' + PROFILE);
+  if (!fs.existsSync(GAME_LOG)) status.messages.push('Game.log not found: ' + GAME_LOG);
+  const bound = fs.existsSync(PROFILE) ? parseBindings(fs.readFileSync(PROFILE, 'utf8')) : {};
+  const log = fs.existsSync(GAME_LOG) ? parseSlots(fs.readFileSync(GAME_LOG, 'utf8')) : { slots: {} };
+  let slots = log.slots;
+  if (!Object.keys(slots).length && lastSlots) { // a freshly started game has not enumerated its controllers yet
+    slots = lastSlots; status.messages.push('Game.log has no controller list yet; keeping the previous slots.');
+  } else lastSlots = slots;
+  const prefs = fs.existsSync(PREFS) ? JSON.parse(fs.readFileSync(PREFS, 'utf8')) : {};
+  const markers = parseMarkers(prefs, initialAnchors());
+  Object.assign(status, { logStart: log.logStart || null, resortedAt: log.resortedAt || null, slots });
+  for (const m of MFDS) {
+    const slot = slotFor(slots, m.match);
+    const note = running ? 'live game' : 'last game session';
+    const html = buildPage({ title: m.title, slot, bound, markers: markers[m.dev], size: SIZE, note });
+    const png = path.join(OUT, m.file + '.png');
+    const changed = force || html !== lastHtml[m.dev] || !fs.existsSync(png);
+    if (changed) render(html, png);
+    lastHtml[m.dev] = html;
+    const n = slot ? Object.keys(bound).filter(k => k.startsWith(slot + '_')).reduce((s, k) => s + bound[k].length, 0) : 0;
+    status.mfds[m.dev] = { slot, device: slot ? slots[slot] : null, bindings: n, image: png, rendered: changed };
+  }
+  fs.writeFileSync(path.join(OUT, 'status.json'), JSON.stringify(status, null, 2));
+  return status;
+}
+
+fs.mkdirSync(OUT, { recursive: true });
+const summary = s => s && `${s.gameRunning ? 'game running' : 'game not running'}; ` +
+  Object.entries(s.mfds).map(([d, v]) => `${d}=${v.slot || 'not reported'} (${v.bindings} bindings${v.rendered ? ', rendered' : ''})`).join(', ') +
+  (s.messages.length ? ' | ' + s.messages.join(' | ') : '');
+for (const html of fs.readdirSync(OUT).filter(f => f.endsWith('.html'))) lastHtml[MFDS.find(m => m.file + '.html' === html)?.dev] = fs.readFileSync(path.join(OUT, html), 'utf8');
+
+if (!process.argv.includes('--watch')) {
+  console.log(summary(await update(true)));
+} else {
+  console.log(`Watching ${PROFILE} and ${GAME_LOG}; images in ${OUT}`);
+  let lastSummary = '';
+  for (;;) {
+    if (PARENT) { try { process.kill(PARENT, 0); } catch { process.exit(0); } }
+    let force = false;
+    if (fs.existsSync(REFRESH)) { fs.rmSync(REFRESH, { force: true }); force = true; }
+    try {
+      const s = await update(force), text = s && summary(s);
+      if (text && (text !== lastSummary || text.includes('rendered'))) console.log(new Date().toLocaleTimeString(), text);
+      if (text) lastSummary = text;
+    }
+    catch (e) {
+      lastSig = null;
+      console.error(new Date().toLocaleTimeString(), e.message);
+      try { fs.writeFileSync(path.join(OUT, 'status.json'), JSON.stringify({ updated: new Date().toISOString(), error: e.message, mfds: {}, messages: [e.message] }, null, 2)); } catch {}
+    }
+    await new Promise(r => setTimeout(r, INTERVAL));
+  }
+}
