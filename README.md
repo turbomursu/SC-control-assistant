@@ -83,6 +83,30 @@ or —). Rows that differ are highlighted, and the heading counts them.
   are not shown.
 - The choices are remembered; choose "none" to go back to the plain list.
 
+### Resorting devices (pp_resortdevices)
+
+Press a control, then open **Resort jsN with another slot** under its slot. Pick
+the other slot and click **Swap**. This changes the editor project the same way the
+game console command `pp_resortdevices joystick A B` changes the game's profile
+(the command is shown and can be copied):
+
+- every `jsA_` input becomes `jsB_` and back, including blank overrides;
+- the axis settings inside the two joystick `<options>` (invert, exponent…) trade
+  places;
+- each `<options>` keeps its `instance` and `Product`, so each device stays on its
+  slot. The pressed controller then does what the other slot did.
+
+The LIVE profile is never written. When viewing it, Swap asks to copy it into the
+editor project first (photo calibration and situation groups kept; the previous
+project is saved as `data\workspace.previous.json`). If the controller's slot was
+only guessed, it is pinned to that slot so the guess can't follow the moved
+bindings. Swapping the same pair again undoes it. The project lists the swaps in
+order, and **Save project as new layout XML…** writes a new export file. The
+command's effect on the file is based on observations of SC 4.10 by the
+[bindsight](https://github.com/w00zla/bindsight) project, which also saw the game
+leave two blank overrides unmoved; this tool moves every token. Not verified in
+game by this tool.
+
 The previous pages are kept as working references under **Reference pages**:
 `/legacy/editor.html` (binding editor, XML import/export) and
 `/legacy/controls.html` (control inspector).

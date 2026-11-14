@@ -1,5 +1,5 @@
-import { Layout, label } from './model.js';
-import { devices, initialAnchors } from './devices.js';
+import { Layout, label, parseInput } from './model.js';
+import { devices, initialAnchors, orionTemplateVersion } from './devices.js';
 import { slotIdentities } from './controls-model.js';
 import {
   hatAxis, hatDirections, padKey, physicalKey, parsePhysicalKey, identityFromKey, physicalName,
@@ -8,6 +8,8 @@ import {
 
 const $ = selector => document.querySelector(selector);
 let layout = null;
+let project = null;
+let resortOpen = false;
 let slots = [];
 let overrides = {};
 let anchors = [];
@@ -60,6 +62,7 @@ async function savePrefs() {
 async function loadBindings() {
   layout = null; slots = []; loadError = '';
   const { workspace } = await api('/api/workspace').catch(() => ({ workspace: null }));
+  project = workspace;
   $('#source').querySelector('[value=workspace]').disabled = !workspace;
   overrides = workspace?.situationOverrides || {};
   anchors = Array.isArray(workspace?.anchors) ? workspace.anchors.filter(anchor => anchor.input) : [];
@@ -492,6 +495,101 @@ const sourceText = {
   unknown: 'No slot in this profile reports this product'
 };
 
+// ---------- Resort (pp_resortdevices) ----------
+function explicitCounts(source) {
+  const counts = new Map();
+  for (const action of source.actions()) for (const binding of action.binds) {
+    const parsed = parseInput(binding.input);
+    if (parsed && !parsed.blank && parsed.device.startsWith('js')) counts.set(parsed.device, (counts.get(parsed.device) || 0) + 1);
+  }
+  return counts;
+}
+async function applyResort(a, b, pad) {
+  const saved = await api('/api/workspace');
+  let workspace = saved.workspace;
+  if (prefs.source !== 'workspace' || !workspace) {
+    const question = workspace
+      ? `The LIVE profile is never written by this tool.\n\nReplace the editor project's XML (now from ${workspace.source?.name || 'an earlier import'}) with the active LIVE profile, swap js${a} and js${b} in it, and show the project?\n\nPhoto calibration and situation groups are kept. The previous project is kept as data\\workspace.previous.json.`
+      : `The LIVE profile is never written by this tool.\n\nCreate an editor project from the active LIVE profile, swap js${a} and js${b} in it, and show the project?`;
+    if (!confirm(question)) return;
+    const source = await api('/api/source?name=active');
+    let headerXml = workspace?.headerXml || '';
+    if (!headerXml) {
+      try { headerXml = (await api('/api/source?name=exported')).xml; new Layout(headerXml); } catch { headerXml = ''; }
+    }
+    const origin = { name: source.name, path: source.path, modified: source.modified, build: source.build };
+    workspace = workspace
+      ? { ...workspace, xml: source.xml, source: origin, headerXml, resorts: [] }
+      : { version: 1, orionTemplateVersion, xml: source.xml, source: origin, headerXml, slotNotes: {}, situationOverrides: {}, anchors: initialAnchors(), resorts: [] };
+  }
+  const edited = new Layout(workspace.xml);
+  const outcome = edited.resortJoysticks(a, b);
+  const next = { ...workspace, xml: edited.xml(), resorts: [...(workspace.resorts || []), [a, b]] };
+  await api('/api/workspace', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ revision: saved.revision, workspace: next }) });
+  // The game keeps each device on its slot; pin a guessed slot so the guess cannot follow the moved bindings.
+  const pin = pad && !prefs.pads[pad];
+  if (prefs.source !== 'workspace' || pin) {
+    prefs = { ...prefs, source: 'workspace', pads: pin ? { ...prefs.pads, [pad]: `js${a}` } : prefs.pads };
+    await savePrefs();
+  }
+  await loadBindings();
+  const settings = outcome.settings[a] + outcome.settings[b];
+  toast(`Swapped js${a} ⇄ js${b} in the editor project: ${outcome.moved[a]} inputs js${a}→js${b}, ${outcome.moved[b]} js${b}→js${a}${settings ? `, ${settings} axis settings` : ''}.${pin ? ` This controller stays js${a}.` : ''}`);
+}
+async function exportProject() {
+  if (!project) throw new Error('No editor project yet.');
+  const current = new Layout(project.xml);
+  const suggested = `${(current.profile.getAttribute('profileName') || 'my-controls').replace(/^default$/, 'my-controls')}-resorted`;
+  const name = prompt('Name for the new layout XML (the game profile is not changed):', suggested)?.trim();
+  if (!name) return;
+  const xml = current.export(name, project.headerXml);
+  new Layout(xml);
+  const output = await api('/api/export', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, xml }) });
+  toast(`New layout saved: ${output.path}. Import and check it in LIVE.`);
+  await loadLayoutList();
+}
+function resortControls(result) {
+  const from = Number(/^js(\d+)$/.exec(result.slot || '')?.[1]);
+  if (!from || result.inputSource === 'manual') return null;
+  const box = el('details', 'resort');
+  const counts = explicitCounts(layout);
+  const products = new Map(slots.map(slot => [slot.id, slot.products]));
+  const ids = [...new Set([...slots.map(slot => slot.id), ...Array.from({ length: 16 }, (_, index) => `js${index + 1}`)])]
+    .filter(id => id !== `js${from}`).sort((a, b) => Number(a.slice(2)) - Number(b.slice(2)));
+  const select = el('select', 'resort-select');
+  select.setAttribute('aria-label', `Swap js${from} with`);
+  for (const id of ids) {
+    const known = products.get(id);
+    const who = !known ? 'not in profile' : known.length ? known.map(product => product.replace(/\s*\{.*$/, '').trim() || 'unnamed').join(' / ') : 'no device identity';
+    const option = el('option', '', `${id} · ${who} · ${counts.get(id) || 0} bound`);
+    option.value = id.slice(2);
+    select.append(option);
+  }
+  const command = el('code', 'resort-command');
+  const effect = el('span');
+  const update = () => {
+    command.textContent = `pp_resortdevices joystick ${from} ${select.value}`;
+    effect.textContent = `: the bindings and axis settings of the two slots trade places and each device stays on its slot, so this controller then does what js${select.value} did. Applied to the editor project; the LIVE profile is never written.`;
+  };
+  select.addEventListener('change', update);
+  update();
+  const row = el('div', 'resort-row');
+  row.append(el('span', '', `Swap js${from} (${counts.get(`js${from}`) || 0} bound) with`), select,
+    button('Swap', () => applyResort(from, Number(select.value), ['manual', 'saved', 'product'].includes(result.slotSource) ? null : result.identity.key)),
+    button('Copy console command', () => navigator.clipboard.writeText(command.textContent).then(() => toast('Console command copied.')), 'link'));
+  const hint = el('p', 'hint', 'Same as the game console command ');
+  hint.append(command, effect);
+  box.append(el('summary', '', `Resort js${from} with another slot (pp_resortdevices)`), row, hint);
+  if (prefs.source === 'workspace' && project) {
+    const done = project.resorts || [];
+    const tools = el('p', 'hint');
+    if (done.length) tools.append(`Swaps in this project, in order: ${done.map(([a, b]) => `pp_resortdevices joystick ${a} ${b}`).join(' · ')}. `);
+    tools.append(button('Save project as new layout XML…', exportProject, 'link'));
+    box.append(tools);
+  }
+  return box;
+}
+
 function renderPanel() {
   const panel = $('#panel');
   panel.replaceChildren();
@@ -567,6 +665,12 @@ function renderPanel() {
     const inputs = { ...prefs.inputs }; delete inputs[current];
     prefs = { ...prefs, inputs }; await savePrefs(); render();
   }, 'link'));
+  const resort = resortControls(result);
+  if (resort) {
+    resort.open = resortOpen;
+    resort.addEventListener('toggle', () => { resortOpen = resort.open; });
+    head.append(resort);
+  }
   panel.append(head);
 
   const list = el('section', 'bound');

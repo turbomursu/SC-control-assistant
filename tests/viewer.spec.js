@@ -318,3 +318,62 @@ test('exported layouts can be imported and compared with the bindings source for
   expect((await request.get('/api/layouts/xml?id=mappings:layout_missing.xml')).status()).toBe(404);
   expect((await request.put('/api/viewer-preferences', { data: { version: 1, source: 'active', pads: {}, inputs: {}, markers: {}, compare: ['mappings:../x.xml', ''] } })).status()).toBe(400);
 });
+
+test('resorting swaps two jsN slots in the project like pp_resortdevices, and can start from LIVE without writing it', async ({ page, request }) => {
+  const xml = fixture.replace(`<options type="joystick" instance="1" Product="${orion}"/>`,
+    `<options type="joystick" instance="1" Product="${orion}"><flight_move_roll invert="1"/></options>`);
+  const { revision } = await (await request.get('/api/workspace')).json();
+  expect((await request.put('/api/workspace', { data: { revision, workspace: { version: 1, xml, anchors: [], source: 'viewer-test.xml' } } })).ok()).toBe(true);
+  await page.reload();
+
+  await press(page, 0, 19);
+  await expect(page.locator('.bound h3')).toHaveText('2 bound actions');
+  await page.locator('.resort summary').click();
+  await expect(page.locator('.resort summary')).toHaveText('Resort js1 with another slot (pp_resortdevices)');
+  await page.locator('.resort-select').selectOption('4');
+  await expect(page.locator('.resort-command')).toHaveText('pp_resortdevices joystick 1 4');
+  await page.locator('.resort button', { hasText: /^Swap$/ }).click();
+  await expect(page.locator('#toast')).toContainText('Swapped js1 ⇄ js4 in the editor project: 7 inputs js1→js4, 1 js4→js1, 1 axis settings');
+
+  // The device stays js1 and now does what js4 did; js1's old bindings, blank included, are on js4.
+  await expect(page.locator('.bound .empty')).toHaveText('Nothing is explicitly bound to js1_button20 in this profile.');
+  await press(page, 0, 0);
+  await expect(page.locator('.bound')).toContainText('Attack1');
+  await expect(page.locator('.resort')).toHaveAttribute('open', '');
+  await expect(page.locator('.resort .hint').last()).toContainText('Swaps in this project, in order: pp_resortdevices joystick 1 4');
+  const saved = (await (await request.get('/api/workspace')).json()).workspace;
+  expect(saved.resorts).toEqual([[1, 4]]);
+  for (const text of ['js4_button20', 'js4_hat1_up', '<rebind input="js4_ "/>', '<rebind input="js1_button1"/>', 'js13_button5', 'js2_slider1', '<unknown setting="preserve"/>',
+    `<options type="joystick" instance="4" Product="${orion}"><flight_move_roll invert="1"/></options>`]) expect(saved.xml).toContain(text);
+  expect(saved.xml).toMatch(new RegExp(`<options type="joystick" instance="1" Product="${orion.replace(/[{}]/g, '\\$&')}"\\s*/>`));
+  expect(saved.xml).not.toContain('js1_button20');
+
+  // Swapping back restores every input; the result can be saved as a new layout XML.
+  await page.locator('.resort-select').selectOption('4');
+  await page.locator('.resort button', { hasText: /^Swap$/ }).click();
+  await expect(page.locator('.bound .empty')).toHaveText('Nothing is explicitly bound to js1_button1 in this profile.');
+  const back = (await (await request.get('/api/workspace')).json()).workspace;
+  const inputs = source => [...source.matchAll(/input="([^"]*)"/g)].map(match => match[1]);
+  expect(inputs(back.xml)).toEqual(inputs(xml));
+  expect(back.xml).toContain(`<options type="joystick" instance="1" Product="${orion}"><flight_move_roll invert="1"/></options>`);
+  page.once('dialog', dialog => dialog.accept('resort-test'));
+  await page.locator('.resort button', { hasText: 'Save project as new layout XML' }).click();
+  await expect(page.locator('#toast')).toContainText('New layout saved:');
+  await expect(page.locator('#compareA optgroup[label="Saved by this tool"] option', { hasText: 'resort-test' })).toHaveCount(1);
+
+  // From the read-only LIVE profile, the swap starts a project from it after confirmation.
+  await page.locator('#source').selectOption('active');
+  await expect(page.locator('#sourceInfo')).toContainText('actionmaps.xml');
+  await press(page, 0, 19);
+  await expect(page.locator('.resort')).toHaveAttribute('open', '');
+  const target = await page.locator('.resort-select option').first().getAttribute('value');
+  let question = '';
+  page.once('dialog', dialog => { question = dialog.message(); dialog.accept(); });
+  await page.locator('.resort button', { hasText: /^Swap$/ }).click();
+  await expect(page.locator('#sourceInfo')).toContainText('Editor project');
+  expect(question).toContain('The LIVE profile is never written by this tool.');
+  const fromLive = (await (await request.get('/api/workspace')).json()).workspace;
+  expect(fromLive.source.name).toBe('actionmaps.xml');
+  expect(fromLive.resorts).toHaveLength(1);
+  expect(fromLive.resorts[0]).toContain(Number(target));
+});

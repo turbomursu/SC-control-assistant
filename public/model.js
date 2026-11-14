@@ -116,6 +116,48 @@ export class Layout {
     }
     return [...slots.values()].sort((a, b) => Number(a.id.slice(2)) - Number(b.id.slice(2)));
   }
+  // Out-of-game equivalent of the console command `pp_resortdevices joystick A B`: the contents of
+  // the two slots swap (every jsA_/jsB_ input, blanks included, and the per-slot <options> settings),
+  // while each <options> keeps its instance/Product, so which device is jsA or jsB does not change.
+  resortJoysticks(a, b) {
+    a = Number(a); b = Number(b);
+    if (!Number.isInteger(a) || !Number.isInteger(b) || a < 1 || b < 1) throw new Error('Joystick slots start at js1.');
+    if (a === b) throw new Error(`Cannot swap js${a} with itself.`);
+    const moved = { [a]: 0, [b]: 0 };
+    const token = /(^|[^a-z0-9])js(\d+)_/gi;
+    for (const map of children(this.profile, 'actionmap')) for (const node of map.querySelectorAll('[input]')) {
+      const input = node.getAttribute('input');
+      const next = input.replace(token, (whole, before, slot) => {
+        const n = Number(slot);
+        if (n !== a && n !== b) return whole;
+        moved[n]++;
+        return `${before}js${n === a ? b : a}_`;
+      });
+      if (next !== input) node.setAttribute('input', next);
+    }
+    const options = n => children(this.profile, 'options').filter(node => node.getAttribute('type') === 'joystick' && node.getAttribute('instance') === String(n));
+    const [first, second] = [options(a), options(b)];
+    if (first.length > 1 || second.length > 1) throw new Error('Several <options> entries share one joystick slot; nothing was swapped.');
+    const settings = { [a]: first[0]?.children.length || 0, [b]: second[0]?.children.length || 0 };
+    const ensure = (existing, n) => {
+      if (existing) return existing;
+      const node = this.doc.createElement('options');
+      node.setAttribute('type', 'joystick');
+      node.setAttribute('instance', String(n));
+      const all = children(this.profile, 'options');
+      this.profile.insertBefore(node, all.length ? all[all.length - 1].nextSibling : children(this.profile, 'actionmap')[0]);
+      return node;
+    };
+    if (settings[a] || settings[b]) {
+      const nodeA = ensure(first[0], a);
+      const nodeB = ensure(second[0], b);
+      const contentA = [...nodeA.childNodes];
+      const contentB = [...nodeB.childNodes];
+      nodeA.replaceChildren(...contentB);
+      nodeB.replaceChildren(...contentA);
+    }
+    return { moved, settings };
+  }
   settings() {
     return [...children(this.profile, 'options'), ...children(this.profile, 'deviceoptions')].map(serial).join('\n');
   }
