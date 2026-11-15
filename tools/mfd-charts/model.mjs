@@ -24,6 +24,43 @@ export function parseSlots(log) {
 
 export const slotFor = (slots, re) => Object.keys(slots).find(js => re.test(slots[js])) || null;
 
+// WINWING ICP physical controls, from the user's numbered ICP picture (button N = game buttonN), the user's labelled
+// ICP drawing (tools/mfd-charts/icp-panel.png) and the user's axis names. Inputs not in the numbered picture
+// (e.g. the DRIFT C/O and GAIN switches, hat1, slider1) are left unnamed rather than guessed.
+const ICP_KEYS = Object.fromEntries([
+  [1, 'COM1'], [2, 'COM2'], [3, 'IFF'], [4, 'LIST'], [5, 'A-A'], [6, 'A-G'],
+  [7, 'T-ILS 1'], [8, 'ALOW 2'], [9, 'key 3'], [10, 'RCL'], [11, 'STPT 4'], [12, 'CRUS 5'], [13, 'TIME 6'], [14, 'ENTR'],
+  [15, 'MARK 7'], [16, 'FIX 8'], [17, 'A-CAL 9'], [18, 'M-SEL 0'], [19, 'rocker up'], [20, 'rocker down'],
+  [21, '4-way push'], [22, '4-way up'], [23, '4-way SEQ (right)'], [24, '4-way down'], [25, '4-way RTN (left)'],
+  [29, 'WX'], [30, 'FLIR up'], [31, 'FLIR down'],
+].map(([n, t]) => ['button' + n, `${t} (#${n})`]));
+export const ICP_CONTROLS = { ...ICP_KEYS, y: 'SYM wheel', roty: 'BRT wheel', x: 'RET DEPR wheel', rotx: 'CONT wheel' };
+
+// Control centres in icp-panel.png pixels (412x488), measured on the picture.
+export const ICP_IMAGE = { width: 412, height: 488 };
+export const ICP_ANCHORS = {
+  ...Object.fromEntries([71, 124, 176, 228, 281, 334].map((x, i) => ['button' + (i + 1), [x, 209]])),
+  ...Object.fromEntries([266, 319, 371].flatMap((y, r) => [82, 135, 187, 254].map((x, c) => ['button' + (7 + r * 4 + c), [x, y]]))),
+  button19: [83, 423], button20: [83, 444], button21: [162, 434], button22: [162, 406], button23: [182, 434], button24: [162, 463],
+  button25: [142, 434], button29: [325, 279], button30: [325, 324], button31: [325, 350],
+  y: [22, 262], roty: [22, 400], x: [390, 265], rotx: [390, 405],
+};
+
+const inputLabel = t => /^button\d+$/.test(t) ? t.replace('button', 'b') : /^hat/.test(t) ? t.replace('_', ' ') : 'axis ' + t;
+// Flat, sorted binding list for one jsN slot (buttons, then hats, then axes), e.g. for the ICP list in the MFD charts window.
+// `controls` maps game input tokens (button7, x) to physical names; unknown inputs get an empty name.
+export function deviceBindings(slot, bound, controls = {}) {
+  if (!slot) return [];
+  const order = t => { const m = /^button(\d+)$/.exec(t); if (m) return [0, +m[1], t]; const h = /^hat(\d+)_(\w+)$/.exec(t);
+    return h ? [1, +h[1] * 10 + ['up', 'right', 'down', 'left'].indexOf(h[2]), t] : [2, 0, t]; };
+  return Object.keys(bound).filter(k => k.startsWith(slot + '_')).map(k => k.slice(slot.length + 1))
+    .sort((a, b) => { const x = order(a), y = order(b); return x[0] - y[0] || x[1] - y[1] || x[2].localeCompare(y[2]); })
+    .flatMap(t => bound[`${slot}_${t}`].map(x => {
+      const c = caption(x.action);
+      return { input: inputLabel(t), control: controls[t] || '', caption: c.text, extra: [c.hold ? 'HOLD' : '', ...x.tags].filter(Boolean).join(', '), action: x.action, map: x.map };
+    }));
+}
+
 const THEMES = [
   [/movement|quantum|docking/, '#4f9cff'], [/weapons|missiles/, '#ff5a5a'], [/targeting|radar|hailing/, '#ffa330'],
   [/defensive/, '#2fd3bf'], [/power/, '#c77dff'], [/mfd|hud/, '#7f8cff'], [/view/, '#c9a27e'], [/salvage/, '#9ccc65'],
@@ -39,7 +76,7 @@ export function parseBindings(xml) {
         const ra = attrs(r[1]); const m = /^(js\d+)_(.+)$/.exec(ra.input || '');
         if (!m || !m[2].trim()) continue;
         const tags = [ra.multiTap && ra.multiTap !== '1' ? `${ra.multiTap}× tap` : '', ra.activationMode ? ra.activationMode.replace(/_/g, ' ') : ''].filter(Boolean);
-        (bound[`${m[1]}_${m[2]}`] ||= []).push({ action: a[1], colour: THEMES.find(t => t[0].test(map[1]))[1], tags });
+        (bound[`${m[1]}_${m[2]}`] ||= []).push({ action: a[1], map: map[1], colour: THEMES.find(t => t[0].test(map[1]))[1], tags });
       }
   return bound;
 }
@@ -162,4 +199,67 @@ export function buildPage({ title, slot, bound, markers, size = 768, note = '', 
     }).join('');
   const axes = Object.keys(bound).filter(k => k.startsWith(slot + '_') && !k.startsWith(slot + '_button')).length;
   return `${head}${h}<div class="mid"><h1>${esc(title)}</h1><div>${slot}${note ? ' · ' + esc(note) : ''}</div>${other}${axes ? `<div class="o">${axes} non-button input(s) not shown</div>` : ''}</div></body></html>`;
+}
+
+// ICP chart: the labelled ICP drawing with every bound control's actions in two label columns and leader lines.
+// Inputs without a verified spot on the drawing are listed below it instead of being placed.
+export function buildIcpPage({ slot, device, bound, image, note = '', width = 1400, height = 960 }) {
+  const groups = slot ? Object.keys(bound).filter(k => k.startsWith(slot + '_')).map(k => {
+    const t = k.slice(slot.length + 1);
+    return { t, name: ICP_CONTROLS[t] || '', at: ICP_ANCHORS[t], items: bound[k].map(x => { const c = caption(x.action);
+      return { text: c.text, extra: [c.hold ? 'HOLD' : '', ...x.tags].filter(Boolean).join(', '), colour: x.colour }; }) };
+  }) : [];
+  const placed = groups.filter(g => g.at), loose = groups.filter(g => !g.at)
+    .sort((a, b) => a.t.localeCompare(b.t, 'en', { numeric: true }));
+  const PAD = 16, TOP = 50, FOOT = loose.length ? 30 + Math.ceil(loose.reduce((n, g) => n + g.items.length, 0) / 3) * 20 : 0;
+  const s = Math.min((height - TOP - FOOT - PAD) / ICP_IMAGE.height, (width * 0.55) / ICP_IMAGE.width);
+  const pw = ICP_IMAGE.width * s, ph = ICP_IMAGE.height * s, px = (width - pw) / 2, py = TOP;
+  const colW = px - PAD - 28, bottom = height - FOOT - PAD;
+  // Split by x so each column gets about half the label lines.
+  const rows = g => g.items.length + 0.8;
+  const byX = [...placed].sort((a, b) => a.at[0] - b.at[0]), total = byX.reduce((n, g) => n + rows(g), 0);
+  let best = 0, bestCost = Infinity;
+  for (let i = 0, acc = 0; i <= byX.length; acc += i < byX.length ? rows(byX[i]) : 0, i++) {
+    const cost = Math.max(acc, total - acc); if (cost < bestCost) { bestCost = cost; best = i; }
+  }
+  const cols = [byX.slice(0, best), byX.slice(best)].map(c => c.sort((a, b) => a.at[1] - b.at[1] || a.at[0] - b.at[0]));
+  const GAP = 7, need = Math.max(...cols.map(c => c.reduce((n, g) => n + rows(g), 0) * 19 + c.length * GAP));
+  const k = Math.min(1.15, (bottom - TOP) / need), LH = 19 * k, fs = 14 * k;
+  const blocks = [], lines = [];
+  cols.forEach((col, side) => {
+    const hs = col.map(g => rows(g) * LH);
+    const tops = col.map((g, i) => py + g.at[1] * s - hs[i] / 2);
+    for (let i = 0; i < tops.length; i++) tops[i] = Math.max(tops[i], i ? tops[i - 1] + hs[i - 1] + GAP : TOP);
+    for (let i = tops.length - 1; i >= 0; i--) tops[i] = Math.min(tops[i], i < tops.length - 1 ? tops[i + 1] - hs[i] - GAP : bottom - hs[i]);
+    col.forEach((g, i) => {
+      const left = side ? px + pw + 28 : PAD, ax = px + g.at[0] * s, ay = py + g.at[1] * s, ly = tops[i] + 0.4 * LH;
+      const colour = g.items[0].colour, ex = side ? left - 6 : left + colW + 6;
+      lines.push(`<line x1="${ax.toFixed(1)}" y1="${ay.toFixed(1)}" x2="${ex.toFixed(1)}" y2="${ly.toFixed(1)}" stroke="${colour}"/>` +
+        `<circle cx="${ax.toFixed(1)}" cy="${ay.toFixed(1)}" r="5" fill="${colour}"/>`);
+      blocks.push(`<div class="b ${side ? 'r' : 'l'}" style="left:${left}px;top:${tops[i].toFixed(1)}px;width:${colW}px">` +
+        `<div class="h">${esc(g.name)} <span>${esc(inputLabel(g.t))}</span></div>` +
+        g.items.map(it => `<div class="i"><i style="background:${it.colour}"></i>${esc(it.text)}${it.extra ? ` <em>${esc(it.extra)}</em>` : ''}</div>`).join('') + '</div>');
+    });
+  });
+  const looseItems = loose.flatMap(g => g.items.map(it => `<div class="i"><span>${esc(inputLabel(g.t))}</span><i style="background:${it.colour}"></i>${esc(it.text)}${it.extra ? ` <em>${esc(it.extra)}</em>` : ''}</div>`));
+  const title = slot ? `WINWING ICP · ${esc(slot)}${device ? ` (${esc(device)})` : ''} · ${groups.reduce((n, g) => n + g.items.length, 0)} bindings` : 'WINWING ICP · not reported by the game log';
+  return `<!doctype html><meta charset="utf-8"><style>
+*{margin:0;box-sizing:border-box}html,body{width:${width}px;height:${height}px;overflow:hidden;background:#0d1117}
+body{position:relative;font-family:"Segoe UI",Arial,sans-serif;color:#e6edf3}
+.t{position:absolute;left:${PAD}px;top:12px;font-size:20px;font-weight:600}.t span{font-size:14px;font-weight:400;color:#8b949e;margin-left:12px}
+img{position:absolute;left:${px.toFixed(1)}px;top:${py}px;width:${pw.toFixed(1)}px;height:${ph.toFixed(1)}px;filter:invert(1);opacity:.8;mix-blend-mode:screen}
+svg{position:absolute;left:0;top:0}line{stroke-width:2;opacity:.75}
+.b{position:absolute}.b.l{text-align:right}.h{font-size:${(fs * 0.85).toFixed(1)}px;line-height:${(LH * 0.8).toFixed(1)}px;color:#8b949e;font-weight:600}
+.h span{font-weight:400;font-family:Consolas,monospace}
+.i{font-size:${fs.toFixed(1)}px;line-height:${LH.toFixed(1)}px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600}
+.i i{display:inline-block;width:9px;height:9px;border-radius:50%;margin:0 6px 1px 0;vertical-align:middle}.l .i i{margin:0 6px 1px 6px}
+em{font-style:normal;font-weight:400;font-size:.8em;color:#f0c674}
+.f{position:absolute;left:${PAD}px;right:${PAD}px;top:${height - FOOT - 4}px;display:grid;grid-template-columns:repeat(3,1fr);column-gap:24px}
+.f .c{grid-column:1/-1;font-size:13px;color:#8b949e;line-height:26px}.f .i{font-size:13px;line-height:20px}.f .i span{font-family:Consolas,monospace;color:#8b949e;margin-right:8px}
+</style>
+<div class="t">${title}<span>${esc(note)}</span></div>
+<img src="${image}" alt="">
+<svg width="${width}" height="${height}">${lines.join('')}</svg>
+${blocks.join('\n')}
+${loose.length ? `<div class="f"><div class="c">Bound but not on the picture (no verified spot):</div>${looseItems.join('')}</div>` : ''}`;
 }

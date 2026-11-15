@@ -120,6 +120,18 @@ Its **Closer / Wider / Default** buttons adjust the spacing of the bezel button
 labels while you watch the MFDs. The middle button on each edge stays put. The
 value is saved in `data\mfd-charts\settings.json`: 0.15 of the screen width by
 default, from 0.08 up to 0.18.
+The window also shows the ICP keybinds from the active profile. The **Chart** tab
+shows the labelled ICP drawing (`tools\mfd-charts\icp-panel.png`, a user-supplied
+WINWING ICP drawing), with every bound control's actions joined to the control by
+a line. Inputs without a verified spot on the drawing are listed below it.
+Double-click the chart to open it full size (`data\mfd-charts\icp.png`). The
+**List** tab shows the same bindings as a table: buttons, then hat directions,
+then axes. Both update when the profile or the ICP's jsN slot changes.
+Physical names come from the numbered ICP picture (button N = game input bN, e.g.
+COM1 = b1, T-ILS 1 = b7, RCL = b10, WX = b29, FLIR up/down = b30/b31). The
+wheels are SYM = axis y, BRT = axis roty, RET DEPR = axis x and CONT = axis rotx.
+Inputs not identified on the picture (such as hat1, slider1, b26 and b28) stay
+unnamed. The window can be resized and maximized.
 Closing the window only minimizes it. The tray icon has the same commands;
 double-click the icon to bring the window back. Press Esc on a chart to quit.
 

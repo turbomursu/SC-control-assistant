@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { parseSlots, parseBindings, parseMarkers, layoutButtons, buildPage, osbPositions } from '../tools/mfd-charts/model.mjs';
+import { parseSlots, parseBindings, parseMarkers, layoutButtons, buildPage, osbPositions, deviceBindings, ICP_CONTROLS, buildIcpPage } from '../tools/mfd-charts/model.mjs';
 
 test('slots follow enumeration, then the latest pp_resortdevices dump', () => {
   const log = [
@@ -41,6 +41,27 @@ test('bezel spacing keeps the middle button fixed and is clamped', () => {
   expect(osbPositions(0.16).map(v => +v.toFixed(3))).toEqual([0.18, 0.34, 0.5, 0.66, 0.82]);
   expect(osbPositions(1)[0]).toBeCloseTo(0.14);
   expect(osbPositions('x')[1]).toBeCloseTo(0.35);
+});
+
+test('device binding list is sorted buttons, hats, axes with readable inputs', () => {
+  const b = parseBindings(`<actionmap name="spaceship_view"><action name="v_starmap"><rebind input="js4_button10"/></action>
+    <action name="v_x"><rebind input="js4_x"/></action><action name="v_mfd_select_view_comms_long"><rebind input="js4_hat1_left"/></action>
+    <action name="v_y"><rebind input="js4_button2" multiTap="2"/><rebind input="js3_button1"/><rebind input="js4_ "/></action></actionmap>`);
+  expect(deviceBindings('js4', b).map(r => [r.input, r.caption, r.extra])).toEqual([
+    ['b2', 'Y', '2× tap'], ['b10', 'STARMAP', ''], ['hat1 left', 'COMMS', 'HOLD'], ['axis x', 'X', '']]);
+  expect(deviceBindings(null, b)).toEqual([]);
+  expect(deviceBindings('js4', b, ICP_CONTROLS).map(r => r.control)).toEqual(['COM2 (#2)', 'RCL (#10)', '', 'RET DEPR wheel']);
+});
+
+test('ICP chart places pictured controls and lists the rest below the picture', () => {
+  const b = parseBindings(`<actionmap name="spaceship_view"><action name="v_starmap"><rebind input="js4_button10"/></action>
+    <action name="v_x"><rebind input="js4_y"/></action><action name="v_lights"><rebind input="js4_hat1_up"/><rebind input="js4_button26"/></action></actionmap>`);
+  const html = buildIcpPage({ slot: 'js4', device: 'WINWING ICP', bound: b, image: 'x.png' });
+  const placed = html.slice(0, html.indexOf('class="f"'));
+  expect(placed).toContain('RCL (#10)'); expect(placed).toContain('SYM wheel');
+  expect((html.match(/<line /g) || []).length).toBe(2);
+  expect(html.slice(html.indexOf('class="f"'))).toMatch(/b26[\s\S]*hat1 up/);
+  expect(buildIcpPage({ slot: null, bound: b, image: 'x.png' })).toContain('not reported by the game log');
 });
 
 test('page reports an MFD the game did not list', () => {

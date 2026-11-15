@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFile, execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { MFDS, parseSlots, parseBindings, parseMarkers, slotFor, buildPage, clampSpacing, DEFAULT_SPACING } from './model.mjs';
+import { MFDS, parseSlots, parseBindings, parseMarkers, slotFor, buildPage, clampSpacing, DEFAULT_SPACING, deviceBindings, ICP_CONTROLS, buildIcpPage } from './model.mjs';
 
 const APP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const arg = (name, def) => { const i = process.argv.indexOf('--' + name); return i > 0 && process.argv[i + 1] ? process.argv[i + 1] : def; };
@@ -25,6 +25,8 @@ const REFRESH = path.join(OUT, 'refresh.flag');
 const SETTINGS = path.join(OUT, 'settings.json'); // { "osbSpacing": 0.15 } written by the MFD charts window
 const readSpacing = () => { try { return clampSpacing(JSON.parse(fs.readFileSync(SETTINGS, 'utf8')).osbSpacing); } catch { return DEFAULT_SPACING; } };
 const { initialAnchors } = await import(pathToFileURL(path.join(APP, 'public', 'devices.js')).href);
+const ICP_IMAGE_SRC = 'data:image/png;base64,' + fs.readFileSync(path.join(APP, 'tools', 'mfd-charts', 'icp-panel.png')).toString('base64');
+const ICP_W = 1400, ICP_H = 960;
 const EDGE = ['C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe', 'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe']
   .find(p => fs.existsSync(p));
 
@@ -32,18 +34,18 @@ const stamp = p => { try { const s = fs.statSync(p); return `${s.mtimeMs}:${s.si
 const gameRunning = () => new Promise(res => execFile('tasklist', ['/FI', 'IMAGENAME eq StarCitizen.exe', '/NH', '/FO', 'CSV'], { windowsHide: true },
   (e, out) => res(!e && /StarCitizen\.exe/i.test(out))));
 
-function render(html, png) {
+function render(html, png, w = SIZE, h = SIZE) {
   if (!EDGE) throw new Error('Microsoft Edge was not found; it is needed to render the PNG images.');
   const htmlFile = png.replace(/\.png$/, '.html'), tmp = png + '.tmp.png';
   fs.writeFileSync(htmlFile, html);
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'mfd-charts-edge-'));
   try {
     execFileSync(EDGE, ['--headless=new', '--disable-gpu', '--hide-scrollbars', '--force-device-scale-factor=1', '--no-first-run',
-      `--user-data-dir=${profile}`, `--window-size=${SIZE},${SIZE}`, `--screenshot=${tmp}`, pathToFileURL(htmlFile).href],
+      `--user-data-dir=${profile}`, `--window-size=${w},${h}`, `--screenshot=${tmp}`, pathToFileURL(htmlFile).href],
     { stdio: 'ignore', timeout: 60000, windowsHide: true });
   } finally { fs.rmSync(profile, { recursive: true, force: true }); }
   const b = fs.readFileSync(tmp);
-  if (b.readUInt32BE(16) !== SIZE || b.readUInt32BE(20) !== SIZE) throw new Error(`Rendered ${b.readUInt32BE(16)}x${b.readUInt32BE(20)}, expected ${SIZE}x${SIZE}`);
+  if (b.readUInt32BE(16) !== w || b.readUInt32BE(20) !== h) throw new Error(`Rendered ${b.readUInt32BE(16)}x${b.readUInt32BE(20)}, expected ${w}x${h}`);
   fs.renameSync(tmp, png); // atomic replace, so the display never reads a half-written image
 }
 
@@ -78,6 +80,12 @@ async function update(force = false) {
     const n = slot ? Object.keys(bound).filter(k => k.startsWith(slot + '_')).reduce((s, k) => s + bound[k].length, 0) : 0;
     status.mfds[m.dev] = { slot, device: slot ? slots[slot] : null, bindings: n, image: png, rendered: changed };
   }
+  const icp = slotFor(slots, /\bICP\b/i);
+  const icpHtml = buildIcpPage({ slot: icp, device: icp ? slots[icp] : null, bound, image: ICP_IMAGE_SRC, note: running ? 'live game' : 'last game session', width: ICP_W, height: ICP_H });
+  const icpPng = path.join(OUT, 'icp.png'), icpChanged = force || icpHtml !== lastHtml.icp || !fs.existsSync(icpPng);
+  if (icpChanged) render(icpHtml, icpPng, ICP_W, ICP_H);
+  lastHtml.icp = icpHtml;
+  status.icp = { slot: icp, device: icp ? slots[icp] : null, image: icpPng, rendered: icpChanged, bindings: deviceBindings(icp, bound, ICP_CONTROLS) };
   fs.writeFileSync(path.join(OUT, 'status.json'), JSON.stringify(status, null, 2));
   return status;
 }
@@ -86,7 +94,7 @@ fs.mkdirSync(OUT, { recursive: true });
 const summary = s => s && `${s.gameRunning ? 'game running' : 'game not running'}; ` +
   Object.entries(s.mfds).map(([d, v]) => `${d}=${v.slot || 'not reported'} (${v.bindings} bindings${v.rendered ? ', rendered' : ''})`).join(', ') +
   (s.messages.length ? ' | ' + s.messages.join(' | ') : '');
-for (const html of fs.readdirSync(OUT).filter(f => f.endsWith('.html'))) lastHtml[MFDS.find(m => m.file + '.html' === html)?.dev] = fs.readFileSync(path.join(OUT, html), 'utf8');
+for (const html of fs.readdirSync(OUT).filter(f => f.endsWith('.html'))) lastHtml[MFDS.find(m => m.file + '.html' === html)?.dev || html.slice(0, -5)] = fs.readFileSync(path.join(OUT, html), 'utf8');
 
 if (!process.argv.includes('--watch')) {
   console.log(summary(await update(true)));

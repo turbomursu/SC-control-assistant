@@ -135,20 +135,21 @@ function Invoke-Tick {
   $tray.Text = $tip.Substring(0, [Math]::Min(63, $tip.Length))
   $text = (Get-StatusText) -replace "`n", "`r`n"
   if ($statusBox.Text -ne $text) { $statusBox.Text = $text }
+  Update-IcpList $s
 }
 
 function Show-Control { $control.Show(); $control.WindowState = 'Normal'; $control.Activate() }
 
 # Separate control window (normal desktop window, not on the MFD screens).
 $control = New-Object System.Windows.Forms.Form
-$control.Text = 'MFD charts'; $control.ClientSize = New-Object System.Drawing.Size(460, 250); $control.FormBorderStyle = 'FixedSingle'
-$control.MaximizeBox = $false; $control.StartPosition = 'Manual'; $control.Icon = [System.Drawing.SystemIcons]::Application
+$control.Text = 'MFD charts'; $control.ClientSize = New-Object System.Drawing.Size(1000, 900); $control.MinimumSize = New-Object System.Drawing.Size(640, 480)
+$control.StartPosition = 'Manual'; $control.Icon = [System.Drawing.SystemIcons]::Application
 $wa = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
-$control.Location = New-Object System.Drawing.Point(($wa.Right - 480), ($wa.Bottom - 300))
+$control.Location = New-Object System.Drawing.Point(([Math]::Max($wa.Left, $wa.Right - 1030)), [Math]::Max($wa.Top, $wa.Bottom - 950))
 $statusBox = New-Object System.Windows.Forms.TextBox
 $statusBox.Multiline = $true; $statusBox.ReadOnly = $true; $statusBox.ScrollBars = 'Vertical'; $statusBox.BorderStyle = 'None'
 $statusBox.BackColor = $control.BackColor; $statusBox.Font = New-Object System.Drawing.Font('Segoe UI', 9)
-$statusBox.SetBounds(12, 12, 436, 128); $statusBox.TabStop = $false
+$statusBox.SetBounds(12, 12, 976, 96); $statusBox.TabStop = $false; $statusBox.Anchor = 'Top, Left, Right'
 $control.Controls.Add($statusBox)
 
 # Bezel button spacing (distance between neighbouring buttons as a fraction of the screen width; middle buttons stay put).
@@ -156,7 +157,7 @@ $settingsFile = Join-Path $out 'settings.json'
 $script:spacing = 0.15
 try { $v = [double](Get-Content $settingsFile -Raw | ConvertFrom-Json).osbSpacing; if ($v -ge 0.08 -and $v -le 0.18) { $script:spacing = $v } } catch { }
 $spacingLabel = New-Object System.Windows.Forms.Label
-$spacingLabel.SetBounds(12, 158, 214, 24); $spacingLabel.TextAlign = 'MiddleLeft'; $spacingLabel.Font = New-Object System.Drawing.Font('Segoe UI', 9)
+$spacingLabel.SetBounds(12, 118, 300, 24); $spacingLabel.TextAlign = 'MiddleLeft'; $spacingLabel.Font = New-Object System.Drawing.Font('Segoe UI', 9)
 function Show-Spacing { $spacingLabel.Text = 'Bezel button spacing: {0:0.000} ({1} px)' -f $script:spacing, [Math]::Round($script:spacing * 768) }
 function Set-Spacing([double]$v) {
   $script:spacing = [Math]::Round([Math]::Min(0.18, [Math]::Max(0.08, $v)), 3)
@@ -165,13 +166,13 @@ function Set-Spacing([double]$v) {
 }
 Show-Spacing
 $control.Controls.Add($spacingLabel)
-$x = 232
+$x = 772
 foreach ($b in @(
     @('Closer', { Set-Spacing ($script:spacing - 0.005) }),
     @('Wider', { Set-Spacing ($script:spacing + 0.005) }),
     @('Default', { Set-Spacing 0.15 }))) {
   $btn = New-Object System.Windows.Forms.Button
-  $btn.Text = $b[0]; $btn.SetBounds($x, 155, 68, 30); $btn.Add_Click($b[1]); $control.Controls.Add($btn); $x += 72
+  $btn.Text = $b[0]; $btn.SetBounds($x, 115, 68, 30); $btn.Anchor = 'Top, Right'; $btn.Add_Click($b[1]); $control.Controls.Add($btn); $x += 72
 }
 $x = 12
 foreach ($b in @(
@@ -180,10 +181,50 @@ foreach ($b in @(
     @('Restart', { Exit-App -Restart }),
     @('Exit', { Exit-App }))) {
   $btn = New-Object System.Windows.Forms.Button
-  $btn.Text = $b[0]; $btn.SetBounds($x, 206, 103, 30); $btn.Add_Click($b[1]); $control.Controls.Add($btn); $x += 110
+  $btn.Text = $b[0]; $btn.SetBounds($x, 858, 128, 30); $btn.Anchor = 'Bottom, Left'; $btn.Add_Click($b[1]); $control.Controls.Add($btn); $x += 136
 }
 # Closing the window only minimizes it; use Exit to quit.
 $control.Add_FormClosing({ if (-not $script:quitting -and $_.CloseReason -eq 'UserClosing') { $_.Cancel = $true; $control.WindowState = 'Minimized' } })
+
+# ICP keybinds: the active profile's bindings on the ICP's current jsN slot (from status.json written by the watcher).
+$icpLabel = New-Object System.Windows.Forms.Label
+$icpLabel.SetBounds(12, 156, 976, 20); $icpLabel.Anchor = 'Top, Left, Right'; $icpLabel.Font = New-Object System.Drawing.Font('Segoe UI', 9, [System.Drawing.FontStyle]::Bold)
+$icpLabel.Text = 'ICP keybinds: waiting for the first update...'
+$icpList = New-Object System.Windows.Forms.ListView
+$icpList.View = 'Details'; $icpList.FullRowSelect = $true; $icpList.GridLines = $true; $icpList.HeaderStyle = 'Nonclickable'
+$icpList.Dock = 'Fill'; $icpList.Font = New-Object System.Drawing.Font('Segoe UI', 9)
+foreach ($c in @(@('Control', 140), @('Input', 70), @('Action', 240), @('Mode', 80), @('Game action', 205))) { $icpList.Columns.Add($c[0], $c[1]) | Out-Null }
+# ICP chart (icp.png rendered by the watcher) and the same bindings as a list, on two tabs.
+$icpTabs = New-Object System.Windows.Forms.TabControl
+$icpTabs.SetBounds(12, 178, 976, 670); $icpTabs.Anchor = 'Top, Bottom, Left, Right'
+$chartPage = New-Object System.Windows.Forms.TabPage('Chart'); $listPage = New-Object System.Windows.Forms.TabPage('List')
+$icpPic = New-Object System.Windows.Forms.PictureBox
+$icpPic.Dock = 'Fill'; $icpPic.SizeMode = 'Zoom'; $icpPic.BackColor = [System.Drawing.Color]::FromArgb(13, 17, 23); $icpPic.Cursor = 'Hand'
+$icpPic.Add_DoubleClick({ $p = Join-Path $out 'icp.png'; if (Test-Path $p) { Start-Process $p } })
+$icpTip = New-Object System.Windows.Forms.ToolTip; $icpTip.SetToolTip($icpPic, 'Double-click to open the full-size image')
+$icpMsg = New-Object System.Windows.Forms.Label
+$icpMsg.Dock = 'Fill'; $icpMsg.TextAlign = 'MiddleCenter'; $icpMsg.Text = 'Waiting for the ICP chart image...'
+$chartPage.Controls.Add($icpMsg); $chartPage.Controls.Add($icpPic); $listPage.Controls.Add($icpList)
+$icpTabs.TabPages.Add($chartPage); $icpTabs.TabPages.Add($listPage)
+$control.Controls.Add($icpLabel); $control.Controls.Add($icpTabs)
+$script:icpChart = @{ Pic = $icpPic; Msg = $icpMsg; Stamp = $null }
+$script:icpKey = ''
+function Update-IcpList($s) {
+  $icp = if ($s) { $s.icp } else { $null }
+  $key = if ($icp) { $icp | ConvertTo-Json -Compress -Depth 5 } else { '' }
+  if ($key -eq $script:icpKey) { return }
+  $script:icpKey = $key
+  $icpList.BeginUpdate(); $icpList.Items.Clear()
+  if ($icp -and $icp.slot) {
+    $icpLabel.Text = "ICP keybinds: $($icp.slot) ($($icp.device)), $(@($icp.bindings).Count) bindings in the active profile"
+    foreach ($b in @($icp.bindings)) {
+      $it = New-Object System.Windows.Forms.ListViewItem([string]$b.control); $it.SubItems.Add($b.input) | Out-Null
+      $it.SubItems.Add($b.caption) | Out-Null; $it.SubItems.Add($b.extra) | Out-Null; $it.SubItems.Add($b.action) | Out-Null
+      $it.ToolTipText = "$($b.map) / $($b.action)"; $icpList.Items.Add($it) | Out-Null
+    }
+  } elseif ($s) { $icpLabel.Text = 'ICP keybinds: the ICP is not reported by the game log' }
+  $icpList.ShowItemToolTips = $true; $icpList.EndUpdate()
+}
 
 $tray = New-Object System.Windows.Forms.NotifyIcon
 $tray.Icon = [System.Drawing.SystemIcons]::Application; $tray.Text = 'MFD charts'; $tray.Visible = $true
@@ -204,7 +245,7 @@ $timer.Add_Tick({ Invoke-Tick })
 # Fast check for re-rendered images, so spacing changes show up quickly.
 $imageTimer = New-Object System.Windows.Forms.Timer
 $imageTimer.Interval = 400
-$imageTimer.Add_Tick({ if (-not $script:quitting) { foreach ($r in @($script:forms.Keys)) { Update-Image $script:forms[$r] $roles[$r].Png } } })
+$imageTimer.Add_Tick({ if (-not $script:quitting) { foreach ($r in @($script:forms.Keys)) { Update-Image $script:forms[$r] $roles[$r].Png }; Update-Image $script:icpChart (Join-Path $out 'icp.png') } })
 $imageTimer.Start()
 $control.Show()
 Invoke-Tick
