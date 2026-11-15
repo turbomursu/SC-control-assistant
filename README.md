@@ -116,6 +116,10 @@ The previous pages are kept as working references under **Reference pages**:
 Double-click **MFD Charts.cmd** to show button charts on the MFD1-L and MFD1-R
 screens. A small **MFD charts** window opens on the main screen. It shows live
 status and has Refresh images, Open folder, **Restart** and **Exit** buttons.
+Its **Closer / Wider / Default** buttons adjust the spacing of the bezel button
+labels while you watch the MFDs. The middle button on each edge stays put. The
+value is saved in `data\mfd-charts\settings.json`: 0.15 of the screen width by
+default, from 0.08 up to 0.18.
 Closing the window only minimizes it. The tray icon has the same commands;
 double-click the icon to bring the window back. Press Esc on a chart to quit.
 
@@ -148,7 +152,7 @@ Limitations:
 
 - Button positions come from the press-to-show markers. A button without a
   marker sits between its neighbours, or is listed in the centre.
-- Bezel positions are approximate.
+- Bezel positions are approximate; adjust the spacing in the MFD charts window.
 - SimAppPro 4X32 marker numbers are converted as interface #k button b →
   button 32k+b+1. This conversion is inferred.
 

@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { parseSlots, parseBindings, parseMarkers, layoutButtons, buildPage } from '../tools/mfd-charts/model.mjs';
+import { parseSlots, parseBindings, parseMarkers, layoutButtons, buildPage, osbPositions } from '../tools/mfd-charts/model.mjs';
 
 test('slots follow enumeration, then the latest pp_resortdevices dump', () => {
   const log = [
@@ -32,9 +32,15 @@ test('unspotted button sits between its neighbours on the same edge only', () =>
   expect(markers['mfd-r'].map(m => m.token)).toEqual(['button1', 'button3', 'button33']);
   expect(markers.orion).toBeUndefined();
   const bound = { js3_button2: [{}], js3_button32: [{}], js3_button34: [{}] };
-  const { pos } = layoutButtons('js3', bound, [...markers['mfd-r'], { token: 'button31', spot: 'Right 1' }]);
-  expect(pos.button2).toEqual({ edge: 'Left', f: (0.22 + 0.36) / 2, between: true });
+  const { pos } = layoutButtons('js3', bound, [...markers['mfd-r'], { token: 'button31', spot: 'Right 1' }], 0.16);
+  expect(pos.button2).toEqual({ edge: 'Left', f: ((0.5 - 0.32) + (0.5 - 0.16)) / 2, between: true });
   expect(pos.button32).toBeUndefined();
+});
+
+test('bezel spacing keeps the middle button fixed and is clamped', () => {
+  expect(osbPositions(0.16).map(v => +v.toFixed(3))).toEqual([0.18, 0.34, 0.5, 0.66, 0.82]);
+  expect(osbPositions(1)[0]).toBeCloseTo(0.14);
+  expect(osbPositions('x')[1]).toBeCloseTo(0.35);
 });
 
 test('page reports an MFD the game did not list', () => {

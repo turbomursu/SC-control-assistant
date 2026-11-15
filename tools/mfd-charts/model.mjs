@@ -78,11 +78,16 @@ export function caption(action) {
   return { text: action.replace(/^v_/, '').replace(/_toggle$|^toggle_/g, '').replace(/_/g, ' ').toUpperCase() };
 }
 
-export const OSB = [0.22, 0.36, 0.5, 0.64, 0.78]; // assumed relative centres of the five bezel buttons along each screen edge
+// Relative centres of the five bezel buttons along each screen edge: the middle one at 0.5, the others `spacing` apart.
+// The spacing is user-adjusted on the real screens (MFD charts window); it is not a measured value.
+export const DEFAULT_SPACING = 0.15, MIN_SPACING = 0.08, MAX_SPACING = 0.18;
+export const clampSpacing = s => Number.isFinite(+s) ? Math.min(MAX_SPACING, Math.max(MIN_SPACING, +s)) : DEFAULT_SPACING;
+export const osbPositions = (spacing = DEFAULT_SPACING) => [-2, -1, 0, 1, 2].map(i => 0.5 + i * clampSpacing(spacing));
 const EDGES = { Top: ['top', 'left'], Bottom: ['bot', 'left'], Left: ['lft', 'top'], Right: ['rgt', 'top'] };
 
 // Screen position of each button: named edge spots, plus bound buttons without a spot midway between bN-1 and bN+1 on the same edge.
-export function layoutButtons(slot, bound, markers) {
+export function layoutButtons(slot, bound, markers, spacing = DEFAULT_SPACING) {
+  const OSB = osbPositions(spacing);
   const bySpot = Object.fromEntries((markers || []).filter(m => m.spot).map(m => [m.spot, m.token]));
   const spotted = new Set(Object.values(bySpot));
   const pos = {};
@@ -105,6 +110,7 @@ body{position:relative;font-family:"Bahnschrift","Segoe UI",Arial,sans-serif;col
 .n{font-size:${fs3}px;color:#3f7a49;font-family:Consolas,monospace}
 .w{white-space:nowrap}.top .a,.bot .a{font-size:${fs2 + 1}px}.top .a.h,.bot .a.h{font-size:${fs3 + 1}px}
 .top,.bot{width:${Math.round(S * .136)}px;text-align:center;align-items:center;transform:translateX(-50%)}.top{top:${pad}px}.bot{bottom:${pad}px;flex-direction:column-reverse}
+.ol,.or{transform:none}.ol{text-align:left;align-items:flex-start}.or{text-align:right;align-items:flex-end}
 .lft,.rgt{max-width:${Math.round(S * .34)}px;transform:translateY(-50%)}.lft{left:${pad}px}.rgt{right:${pad}px;text-align:right;align-items:flex-end}
 .cor{width:${Math.round(S * .145)}px;font-size:${fs3}px;gap:1px}.cor .a{font-size:${fs3 + 1}px}
 .mid{position:absolute;left:31%;right:31%;top:33%;bottom:33%;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;gap:6px;color:#3f7a49;font-size:${fs3}px}
@@ -112,7 +118,7 @@ body{position:relative;font-family:"Bahnschrift","Segoe UI",Arial,sans-serif;col
 }
 
 // One square page for one MFD. slot === null means the game has not reported this MFD.
-export function buildPage({ title, slot, bound, markers, size = 768, note = '' }) {
+export function buildPage({ title, slot, bound, markers, size = 768, note = '', spacing = DEFAULT_SPACING }) {
   const S = size, pad = Math.round(S / 90) + 'px';
   const head = `<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>${css(S)}</style></head><body>`;
   if (!slot) return `${head}<div class="mid"><h1>${esc(title)}</h1><div class="warn">Not reported by the game log.</div>${note ? `<div>${esc(note)}</div>` : ''}</div></body></html>`;
@@ -127,12 +133,18 @@ export function buildPage({ title, slot, bound, markers, size = 768, note = '' }
     const [first, ...rest] = words;
     return `<span class="a${c.hold ? ' h' : ''}"><span class="w">${tag}${dot}${esc(first)}</span> ${esc(rest.join(' '))}</span>`;
   }).join('');
-  const { bySpot, pos } = layoutButtons(slot, bound, markers);
+  const { bySpot, pos } = layoutButtons(slot, bound, markers, spacing);
   const placed = new Set();
   let h = '';
   for (const [t, p] of Object.entries(pos)) {
     const [cls, prop] = EDGES[p.edge]; placed.add(t);
-    h += `<div class="l ${cls}" style="${prop}:${p.f * 100}%"><span class="n">${t.replace('button', 'b')}</span>${lines(t, p.edge === 'Right')}</div>`;
+    // Outermost top/bottom labels start at their button and extend inwards, but not into a corner rocker's labels.
+    const outer = (cls === 'top' || cls === 'bot') && Math.abs(p.f - 0.5) > 1.5 * clampSpacing(spacing) + 1e-9;
+    const corner = { top: ['Day/night', 'Symbology'], bot: ['Gain', 'Contrast'] }[cls]?.[p.f < 0.5 ? 0 : 1];
+    const clear = corner && (bySpot[`${corner} up`] || bySpot[`${corner} down`]) ? Math.round(S / 90 + S * 0.145 + 4) : 0;
+    const inset = Math.max(clear, Math.round((p.f < 0.5 ? p.f : 1 - p.f) * S - S * 0.025));
+    const style = !outer ? `${prop}:${p.f * 100}%` : `${p.f < 0.5 ? 'left' : 'right'}:${inset}px`;
+    h += `<div class="l ${cls}${outer ? (p.f < 0.5 ? ' ol' : ' or') : ''}" style="${style}"><span class="n">${t.replace('button', 'b')}</span>${lines(t, p.edge === 'Right')}</div>`;
   }
   const corner = (style, name, right = false) => {
     const up = bySpot[`${name} up`], dn = bySpot[`${name} down`]; if (!up && !dn) return '';

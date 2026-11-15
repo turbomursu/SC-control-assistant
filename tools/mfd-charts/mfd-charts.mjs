@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFile, execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { MFDS, parseSlots, parseBindings, parseMarkers, slotFor, buildPage } from './model.mjs';
+import { MFDS, parseSlots, parseBindings, parseMarkers, slotFor, buildPage, clampSpacing, DEFAULT_SPACING } from './model.mjs';
 
 const APP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const arg = (name, def) => { const i = process.argv.indexOf('--' + name); return i > 0 && process.argv[i + 1] ? process.argv[i + 1] : def; };
@@ -22,6 +22,8 @@ const PROFILE = path.join(SC_ROOT, 'user', 'client', '0', 'Profiles', 'default',
 const GAME_LOG = path.join(SC_ROOT, 'Game.log');
 const PREFS = path.join(APP, 'data', 'viewer-preferences.json');
 const REFRESH = path.join(OUT, 'refresh.flag');
+const SETTINGS = path.join(OUT, 'settings.json'); // { "osbSpacing": 0.15 } written by the MFD charts window
+const readSpacing = () => { try { return clampSpacing(JSON.parse(fs.readFileSync(SETTINGS, 'utf8')).osbSpacing); } catch { return DEFAULT_SPACING; } };
 const { initialAnchors } = await import(pathToFileURL(path.join(APP, 'public', 'devices.js')).href);
 const EDGE = ['C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe', 'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe']
   .find(p => fs.existsSync(p));
@@ -49,7 +51,7 @@ let lastSig = null, lastSlots = null;
 const lastHtml = {};
 async function update(force = false) {
   const running = await gameRunning();
-  const sig = [stamp(PROFILE), stamp(GAME_LOG), stamp(PREFS), running, SIZE].join('|');
+  const sig = [stamp(PROFILE), stamp(GAME_LOG), stamp(PREFS), stamp(SETTINGS), running, SIZE].join('|');
   if (!force && sig === lastSig) return null;
   lastSig = sig;
   const status = { updated: new Date().toISOString(), gameRunning: running, profile: PROFILE, gameLog: GAME_LOG, mfds: {}, messages: [] };
@@ -63,11 +65,12 @@ async function update(force = false) {
   } else lastSlots = slots;
   const prefs = fs.existsSync(PREFS) ? JSON.parse(fs.readFileSync(PREFS, 'utf8')) : {};
   const markers = parseMarkers(prefs, initialAnchors());
-  Object.assign(status, { logStart: log.logStart || null, resortedAt: log.resortedAt || null, slots });
+  const spacing = readSpacing();
+  Object.assign(status, { logStart: log.logStart || null, resortedAt: log.resortedAt || null, slots, osbSpacing: spacing });
   for (const m of MFDS) {
     const slot = slotFor(slots, m.match);
     const note = running ? 'live game' : 'last game session';
-    const html = buildPage({ title: m.title, slot, bound, markers: markers[m.dev], size: SIZE, note });
+    const html = buildPage({ title: m.title, slot, bound, markers: markers[m.dev], size: SIZE, note, spacing });
     const png = path.join(OUT, m.file + '.png');
     const changed = force || html !== lastHtml[m.dev] || !fs.existsSync(png);
     if (changed) render(html, png);
@@ -104,6 +107,8 @@ if (!process.argv.includes('--watch')) {
       console.error(new Date().toLocaleTimeString(), e.message);
       try { fs.writeFileSync(path.join(OUT, 'status.json'), JSON.stringify({ updated: new Date().toISOString(), error: e.message, mfds: {}, messages: [e.message] }, null, 2)); } catch {}
     }
-    await new Promise(r => setTimeout(r, INTERVAL));
+    // Wait for the next poll, but react at once to a spacing change or a refresh request.
+    const quick = () => stamp(SETTINGS) + fs.existsSync(REFRESH), q0 = quick();
+    for (let t = 0; t < INTERVAL && quick() === q0; t += 250) await new Promise(r => setTimeout(r, 250));
   }
 }

@@ -61,7 +61,7 @@ $script:restart = $false
 function Exit-App([switch]$Restart) {
   if ($script:quitting) { return }
   $script:quitting = $true; $script:restart = [bool]$Restart
-  $timer.Stop()
+  $timer.Stop(); $imageTimer.Stop()
   foreach ($f in @($script:forms.Values)) { $f.Form.Close(); $f.Form.Dispose() }
   $control.Close()
   $tray.Visible = $false; $tray.Dispose()
@@ -141,15 +141,38 @@ function Show-Control { $control.Show(); $control.WindowState = 'Normal'; $contr
 
 # Separate control window (normal desktop window, not on the MFD screens).
 $control = New-Object System.Windows.Forms.Form
-$control.Text = 'MFD charts'; $control.ClientSize = New-Object System.Drawing.Size(460, 210); $control.FormBorderStyle = 'FixedSingle'
+$control.Text = 'MFD charts'; $control.ClientSize = New-Object System.Drawing.Size(460, 250); $control.FormBorderStyle = 'FixedSingle'
 $control.MaximizeBox = $false; $control.StartPosition = 'Manual'; $control.Icon = [System.Drawing.SystemIcons]::Application
 $wa = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
-$control.Location = New-Object System.Drawing.Point(($wa.Right - 480), ($wa.Bottom - 260))
+$control.Location = New-Object System.Drawing.Point(($wa.Right - 480), ($wa.Bottom - 300))
 $statusBox = New-Object System.Windows.Forms.TextBox
 $statusBox.Multiline = $true; $statusBox.ReadOnly = $true; $statusBox.ScrollBars = 'Vertical'; $statusBox.BorderStyle = 'None'
 $statusBox.BackColor = $control.BackColor; $statusBox.Font = New-Object System.Drawing.Font('Segoe UI', 9)
-$statusBox.SetBounds(12, 12, 436, 140); $statusBox.TabStop = $false
+$statusBox.SetBounds(12, 12, 436, 128); $statusBox.TabStop = $false
 $control.Controls.Add($statusBox)
+
+# Bezel button spacing (distance between neighbouring buttons as a fraction of the screen width; middle buttons stay put).
+$settingsFile = Join-Path $out 'settings.json'
+$script:spacing = 0.15
+try { $v = [double](Get-Content $settingsFile -Raw | ConvertFrom-Json).osbSpacing; if ($v -ge 0.08 -and $v -le 0.18) { $script:spacing = $v } } catch { }
+$spacingLabel = New-Object System.Windows.Forms.Label
+$spacingLabel.SetBounds(12, 158, 214, 24); $spacingLabel.TextAlign = 'MiddleLeft'; $spacingLabel.Font = New-Object System.Drawing.Font('Segoe UI', 9)
+function Show-Spacing { $spacingLabel.Text = 'Bezel button spacing: {0:0.000} ({1} px)' -f $script:spacing, [Math]::Round($script:spacing * 768) }
+function Set-Spacing([double]$v) {
+  $script:spacing = [Math]::Round([Math]::Min(0.18, [Math]::Max(0.08, $v)), 3)
+  Set-Content $settingsFile (@{ osbSpacing = $script:spacing } | ConvertTo-Json -Compress) -NoNewline
+  Show-Spacing
+}
+Show-Spacing
+$control.Controls.Add($spacingLabel)
+$x = 232
+foreach ($b in @(
+    @('Closer', { Set-Spacing ($script:spacing - 0.005) }),
+    @('Wider', { Set-Spacing ($script:spacing + 0.005) }),
+    @('Default', { Set-Spacing 0.15 }))) {
+  $btn = New-Object System.Windows.Forms.Button
+  $btn.Text = $b[0]; $btn.SetBounds($x, 155, 68, 30); $btn.Add_Click($b[1]); $control.Controls.Add($btn); $x += 72
+}
 $x = 12
 foreach ($b in @(
     @('Refresh images', { Set-Content (Join-Path $out 'refresh.flag') '' }),
@@ -157,7 +180,7 @@ foreach ($b in @(
     @('Restart', { Exit-App -Restart }),
     @('Exit', { Exit-App }))) {
   $btn = New-Object System.Windows.Forms.Button
-  $btn.Text = $b[0]; $btn.SetBounds($x, 166, 103, 30); $btn.Add_Click($b[1]); $control.Controls.Add($btn); $x += 110
+  $btn.Text = $b[0]; $btn.SetBounds($x, 206, 103, 30); $btn.Add_Click($b[1]); $control.Controls.Add($btn); $x += 110
 }
 # Closing the window only minimizes it; use Exit to quit.
 $control.Add_FormClosing({ if (-not $script:quitting -and $_.CloseReason -eq 'UserClosing') { $_.Cancel = $true; $control.WindowState = 'Minimized' } })
@@ -178,6 +201,11 @@ try { Start-Watcher } catch { [System.Windows.Forms.MessageBox]::Show($_.Excepti
 $timer = New-Object System.Windows.Forms.Timer
 $timer.Interval = [Math]::Max(1, $IntervalSeconds) * 1000
 $timer.Add_Tick({ Invoke-Tick })
+# Fast check for re-rendered images, so spacing changes show up quickly.
+$imageTimer = New-Object System.Windows.Forms.Timer
+$imageTimer.Interval = 400
+$imageTimer.Add_Tick({ if (-not $script:quitting) { foreach ($r in @($script:forms.Keys)) { Update-Image $script:forms[$r] $roles[$r].Png } } })
+$imageTimer.Start()
 $control.Show()
 Invoke-Tick
 $timer.Start()
