@@ -132,6 +132,14 @@ COM1 = b1, T-ILS 1 = b7, RCL = b10, WX = b29, FLIR up/down = b30/b31). The
 wheels are SYM = axis y, BRT = axis roty, RET DEPR = axis x and CONT = axis rotx.
 Inputs not identified on the picture (such as hat1, slider1, b26 and b28) stay
 unnamed. The window can be resized and maximized.
+The **Joystick** (Orion, `joystick.png`) and **Throttle** (TWCS, `throttle.png`)
+tabs work the same way. Their charts use the app's device photographs, cropped to
+the area of the press-to-show markers you saved in the viewer
+(`data\viewer-preferences.json`), so a control is only placed where you marked it.
+Names come from the marker's spot; position-only markers are shown unnamed.
+Bound inputs without a marker (for example Orion b3, b19, rotx and roty) are
+listed below the pictures. Orion buttons from the second SimAppPro interface
+(#1) are numbered b33 onwards; this is inferred, but it matches the profile.
 Closing the window only minimizes it. The tray icon has the same commands;
 double-click the icon to bring the window back. Press Esc on a chart to quit.
 
