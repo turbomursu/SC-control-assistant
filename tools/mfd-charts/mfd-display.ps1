@@ -135,7 +135,7 @@ function Invoke-Tick {
   $tray.Text = $tip.Substring(0, [Math]::Min(63, $tip.Length))
   $text = (Get-StatusText) -replace "`n", "`r`n"
   if ($statusBox.Text -ne $text) { $statusBox.Text = $text }
-  Update-IcpList $s
+  foreach ($d in $script:devicePages) { Update-DeviceList $s $d }
 }
 
 function Show-Control { $control.Show(); $control.WindowState = 'Normal'; $control.Activate() }
@@ -186,44 +186,55 @@ foreach ($b in @(
 # Closing the window only minimizes it; use Exit to quit.
 $control.Add_FormClosing({ if (-not $script:quitting -and $_.CloseReason -eq 'UserClosing') { $_.Cancel = $true; $control.WindowState = 'Minimized' } })
 
-# ICP keybinds: the active profile's bindings on the ICP's current jsN slot (from status.json written by the watcher).
-$icpLabel = New-Object System.Windows.Forms.Label
-$icpLabel.SetBounds(12, 156, 976, 20); $icpLabel.Anchor = 'Top, Left, Right'; $icpLabel.Font = New-Object System.Drawing.Font('Segoe UI', 9, [System.Drawing.FontStyle]::Bold)
-$icpLabel.Text = 'ICP keybinds: waiting for the first update...'
-$icpList = New-Object System.Windows.Forms.ListView
-$icpList.View = 'Details'; $icpList.FullRowSelect = $true; $icpList.GridLines = $true; $icpList.HeaderStyle = 'Nonclickable'
-$icpList.Dock = 'Fill'; $icpList.Font = New-Object System.Drawing.Font('Segoe UI', 9)
-foreach ($c in @(@('Control', 140), @('Input', 70), @('Action', 240), @('Mode', 80), @('Game action', 205))) { $icpList.Columns.Add($c[0], $c[1]) | Out-Null }
-# ICP chart (icp.png rendered by the watcher) and the same bindings as a list, on two tabs.
-$icpTabs = New-Object System.Windows.Forms.TabControl
-$icpTabs.SetBounds(12, 178, 976, 670); $icpTabs.Anchor = 'Top, Bottom, Left, Right'
-$chartPage = New-Object System.Windows.Forms.TabPage('Chart'); $listPage = New-Object System.Windows.Forms.TabPage('List')
-$icpPic = New-Object System.Windows.Forms.PictureBox
-$icpPic.Dock = 'Fill'; $icpPic.SizeMode = 'Zoom'; $icpPic.BackColor = [System.Drawing.Color]::FromArgb(13, 17, 23); $icpPic.Cursor = 'Hand'
-$icpPic.Add_DoubleClick({ $p = Join-Path $out 'icp.png'; if (Test-Path $p) { Start-Process $p } })
-$icpTip = New-Object System.Windows.Forms.ToolTip; $icpTip.SetToolTip($icpPic, 'Double-click to open the full-size image')
-$icpMsg = New-Object System.Windows.Forms.Label
-$icpMsg.Dock = 'Fill'; $icpMsg.TextAlign = 'MiddleCenter'; $icpMsg.Text = 'Waiting for the ICP chart image...'
-$chartPage.Controls.Add($icpMsg); $chartPage.Controls.Add($icpPic); $listPage.Controls.Add($icpList)
-$icpTabs.TabPages.Add($chartPage); $icpTabs.TabPages.Add($listPage)
-$control.Controls.Add($icpLabel); $control.Controls.Add($icpTabs)
-$script:icpChart = @{ Pic = $icpPic; Msg = $icpMsg; Stamp = $null }
-$script:icpKey = ''
-function Update-IcpList($s) {
-  $icp = if ($s) { $s.icp } else { $null }
-  $key = if ($icp) { $icp | ConvertTo-Json -Compress -Depth 5 } else { '' }
-  if ($key -eq $script:icpKey) { return }
-  $script:icpKey = $key
-  $icpList.BeginUpdate(); $icpList.Items.Clear()
-  if ($icp -and $icp.slot) {
-    $icpLabel.Text = "ICP keybinds: $($icp.slot) ($($icp.device)), $(@($icp.bindings).Count) bindings in the active profile"
-    foreach ($b in @($icp.bindings)) {
+# Device keybinds: the active profile's bindings on each device's current jsN slot (from status.json written by the watcher).
+# One top-level tab per device, each with the chart image rendered by the watcher and the same bindings as a list.
+$deviceTabs = New-Object System.Windows.Forms.TabControl
+$deviceTabs.SetBounds(12, 156, 976, 692); $deviceTabs.Anchor = 'Top, Bottom, Left, Right'
+$control.Controls.Add($deviceTabs)
+$picTip = New-Object System.Windows.Forms.ToolTip
+function New-DevicePage($key, $title) {
+  $page = New-Object System.Windows.Forms.TabPage($title)
+  $label = New-Object System.Windows.Forms.Label
+  $label.Dock = 'Top'; $label.Height = 24; $label.TextAlign = 'MiddleLeft'; $label.Font = New-Object System.Drawing.Font('Segoe UI', 9, [System.Drawing.FontStyle]::Bold)
+  $label.Text = "${title} keybinds: waiting for the first update..."
+  $list = New-Object System.Windows.Forms.ListView
+  $list.View = 'Details'; $list.FullRowSelect = $true; $list.GridLines = $true; $list.HeaderStyle = 'Nonclickable'; $list.ShowItemToolTips = $true
+  $list.Dock = 'Fill'; $list.Font = New-Object System.Drawing.Font('Segoe UI', 9)
+  foreach ($c in @(@('Control', 160), @('Input', 70), @('Action', 240), @('Mode', 80), @('Game action', 220))) { $list.Columns.Add($c[0], $c[1]) | Out-Null }
+  $png = Join-Path $out "$key.png"
+  $pic = New-Object System.Windows.Forms.PictureBox
+  $pic.Dock = 'Fill'; $pic.SizeMode = 'Zoom'; $pic.BackColor = [System.Drawing.Color]::FromArgb(13, 17, 23); $pic.Cursor = 'Hand'; $pic.Tag = $png
+  $pic.Add_DoubleClick({ param($sender) if (Test-Path $sender.Tag) { Start-Process $sender.Tag } })
+  $picTip.SetToolTip($pic, 'Double-click to open the full-size image')
+  $msg = New-Object System.Windows.Forms.Label
+  $msg.Dock = 'Fill'; $msg.TextAlign = 'MiddleCenter'; $msg.Text = "Waiting for the $title chart image..."
+  $views = New-Object System.Windows.Forms.TabControl; $views.Dock = 'Fill'
+  $chartPage = New-Object System.Windows.Forms.TabPage('Chart'); $listPage = New-Object System.Windows.Forms.TabPage('List')
+  $chartPage.Controls.Add($msg); $chartPage.Controls.Add($pic); $listPage.Controls.Add($list)
+  $views.TabPages.Add($chartPage); $views.TabPages.Add($listPage)
+  $page.Controls.Add($views); $page.Controls.Add($label)
+  $deviceTabs.TabPages.Add($page)
+  return @{ Key = $key; Title = $title; Png = $png; Label = $label; List = $list; Chart = @{ Pic = $pic; Msg = $msg; Stamp = $null }; Last = '' }
+}
+$script:devicePages = @(
+  (New-DevicePage 'icp' 'ICP'),
+  (New-DevicePage 'joystick' 'Joystick'),
+  (New-DevicePage 'throttle' 'Throttle'))
+function Update-DeviceList($s, $d) {
+  $info = if ($s) { $s.($d.Key) } else { $null }
+  $key = if ($info) { $info | ConvertTo-Json -Compress -Depth 5 } else { '' }
+  if ($key -eq $d.Last) { return }
+  $d.Last = $key
+  $d.List.BeginUpdate(); $d.List.Items.Clear()
+  if ($info -and $info.slot) {
+    $d.Label.Text = "$($d.Title) keybinds: $($info.slot) ($($info.device)), $(@($info.bindings).Count) bindings in the active profile"
+    foreach ($b in @($info.bindings)) {
       $it = New-Object System.Windows.Forms.ListViewItem([string]$b.control); $it.SubItems.Add($b.input) | Out-Null
       $it.SubItems.Add($b.caption) | Out-Null; $it.SubItems.Add($b.extra) | Out-Null; $it.SubItems.Add($b.action) | Out-Null
-      $it.ToolTipText = "$($b.map) / $($b.action)"; $icpList.Items.Add($it) | Out-Null
+      $it.ToolTipText = "$($b.map) / $($b.action)"; $d.List.Items.Add($it) | Out-Null
     }
-  } elseif ($s) { $icpLabel.Text = 'ICP keybinds: the ICP is not reported by the game log' }
-  $icpList.ShowItemToolTips = $true; $icpList.EndUpdate()
+  } elseif ($s) { $d.Label.Text = "$($d.Title) keybinds: the device is not reported by the game log" }
+  $d.List.EndUpdate()
 }
 
 $tray = New-Object System.Windows.Forms.NotifyIcon
@@ -245,7 +256,7 @@ $timer.Add_Tick({ Invoke-Tick })
 # Fast check for re-rendered images, so spacing changes show up quickly.
 $imageTimer = New-Object System.Windows.Forms.Timer
 $imageTimer.Interval = 400
-$imageTimer.Add_Tick({ if (-not $script:quitting) { foreach ($r in @($script:forms.Keys)) { Update-Image $script:forms[$r] $roles[$r].Png }; Update-Image $script:icpChart (Join-Path $out 'icp.png') } })
+$imageTimer.Add_Tick({ if (-not $script:quitting) { foreach ($r in @($script:forms.Keys)) { Update-Image $script:forms[$r] $roles[$r].Png }; foreach ($d in $script:devicePages) { Update-Image $d.Chart $d.Png } } })
 $imageTimer.Start()
 $control.Show()
 Invoke-Tick

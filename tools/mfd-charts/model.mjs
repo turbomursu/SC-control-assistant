@@ -201,19 +201,63 @@ export function buildPage({ title, slot, bound, markers, size = 768, note = '', 
   return `${head}${h}<div class="mid"><h1>${esc(title)}</h1><div>${slot}${note ? ' · ' + esc(note) : ''}</div>${other}${axes ? `<div class="o">${axes} non-button input(s) not shown</div>` : ''}</div></body></html>`;
 }
 
-// ICP chart: the labelled ICP drawing with every bound control's actions in two label columns and leader lines.
-// Inputs without a verified spot on the drawing are listed below it instead of being placed.
-export function buildIcpPage({ slot, device, bound, image, note = '', width = 1400, height = 960 }) {
+const AXIS_TOKENS = ['x', 'y', 'z', 'rotx', 'roty', 'rotz', 'slider1', 'slider2'];
+// Saved press-to-show markers of one device -> { token: { view, x, y (fractions of the picture), name } } for all input kinds.
+// Buttons use the same 4X32 conversion as parseMarkers (inferred); hats and axes are only taken from the first interface (#0).
+// The first marker of a token wins. Names come from the marker's anchor; position-only markers stay unnamed.
+export function deviceMarkers(prefs, anchors, dev) {
+  const anchorName = Object.fromEntries(anchors.map(a => [a.id, a.name]));
+  const out = {};
+  for (const [key, mk] of Object.entries(prefs?.markers || {})) {
+    if (mk.device !== dev) continue;
+    const [, b, , iface, kind, index, dir] = key.split('|');
+    const t = kind === 'button' ? `button${(b === 'b32' ? 32 * +iface.slice(1) : 0) + +index + 1}`
+      : iface !== '#0' ? null : kind === 'hat' ? `hat1_${dir}` : kind === 'axis' ? AXIS_TOKENS[+index] : null;
+    if (t && !out[t]) out[t] = { view: mk.view || 0, x: mk.x / 100, y: mk.y / 100, name: anchorName[mk.spot] || '' };
+  }
+  return out;
+}
+
+// The part of each picture around its markers (fractions plus a margin), so small grip controls stay readable.
+export function markerCrops(markers, viewCount, margin = 0.08) {
+  return Array.from({ length: viewCount }, (_, v) => {
+    const ms = Object.values(markers).filter(m => m.view === v);
+    if (!ms.length) return null;
+    const lo = a => Math.max(0, Math.min(...a) - margin), hi = a => Math.min(1, Math.max(...a) + margin);
+    return { x0: lo(ms.map(m => m.x)), y0: lo(ms.map(m => m.y)), x1: hi(ms.map(m => m.x)), y1: hi(ms.map(m => m.y)) };
+  });
+}
+
+// Device chart: one or more pictures (views, optionally cropped) in the middle, every bound input's actions in two label
+// columns with leader lines to its spot. `anchors`: { token: { view, x, y (fractions of the whole picture), name } }.
+// Inputs without an anchor are listed below the pictures instead of being placed.
+export function buildDevicePage({ heading, slot, device, bound, views, anchors = {}, names = {}, note = '', width = 1400, height = 960,
+  looseNote = 'no calibrated spot' }) {
   const groups = slot ? Object.keys(bound).filter(k => k.startsWith(slot + '_')).map(k => {
-    const t = k.slice(slot.length + 1);
-    return { t, name: ICP_CONTROLS[t] || '', at: ICP_ANCHORS[t], items: bound[k].map(x => { const c = caption(x.action);
+    const t = k.slice(slot.length + 1), a = anchors[t];
+    return { t, name: a?.name || names[t] || '', a: a && views[a.view] ? a : null, items: bound[k].map(x => { const c = caption(x.action);
       return { text: c.text, extra: [c.hold ? 'HOLD' : '', ...x.tags].filter(Boolean).join(', '), colour: x.colour }; }) };
   }) : [];
-  const placed = groups.filter(g => g.at), loose = groups.filter(g => !g.at)
-    .sort((a, b) => a.t.localeCompare(b.t, 'en', { numeric: true }));
-  const PAD = 16, TOP = 50, FOOT = loose.length ? 30 + Math.ceil(loose.reduce((n, g) => n + g.items.length, 0) / 3) * 20 : 0;
-  const s = Math.min((height - TOP - FOOT - PAD) / ICP_IMAGE.height, (width * 0.55) / ICP_IMAGE.width);
-  const pw = ICP_IMAGE.width * s, ph = ICP_IMAGE.height * s, px = (width - pw) / 2, py = TOP;
+  const placed = groups.filter(g => g.a), loose = groups.filter(g => !g.a).sort((a, b) => a.t.localeCompare(b.t, 'en', { numeric: true }));
+  const PAD = 16, TOP = 50, VG = 16, FOOT = loose.length ? 30 + Math.ceil(loose.reduce((n, g) => n + g.items.length, 0) / 3) * 20 : 0;
+  const availW = width * 0.55, availH = height - TOP - FOOT - PAD;
+  const vs = views.map(v => { const c = v.crop || { x0: 0, y0: 0, x1: 1, y1: 1 };
+    return { ...v, c, cw: (c.x1 - c.x0) * v.width, ch: (c.y1 - c.y0) * v.height }; });
+  const gaps = VG * (vs.length - 1), sumA = vs.reduce((n, v) => n + v.cw / v.ch, 0), sumInvA = vs.reduce((n, v) => n + v.ch / v.cw, 0);
+  const rowH = Math.min(availH, (availW - gaps) / sumA), colW1 = Math.min(availW, (availH - gaps) / sumInvA);
+  // Stacking keeps leader lines from crossing another picture, so side by side is only used when it is clearly larger.
+  const sideScale = Math.min(...vs.map(v => rowH / v.ch)), stackScale = Math.min(...vs.map(v => colW1 / v.cw));
+  let R;
+  if (vs.length === 1 || sideScale > 1.3 * stackScale) { // side by side
+    let x = (width - (rowH * sumA + gaps)) / 2;
+    R = vs.map(v => { const s = rowH / v.ch, r = { x, y: TOP, w: v.cw * s, h: rowH, s }; x += r.w + VG; return r; });
+  } else { // stacked
+    let y = TOP;
+    R = vs.map(v => { const s = colW1 / v.cw, r = { x: (width - colW1) / 2, y, w: colW1, h: v.ch * s, s }; y += r.h + VG; return r; });
+  }
+  const px = Math.min(...R.map(r => r.x)), pr = Math.max(...R.map(r => r.x + r.w));
+  const at = a => { const v = vs[a.view], r = R[a.view]; return [r.x + (a.x - v.c.x0) * v.width * r.s, r.y + (a.y - v.c.y0) * v.height * r.s]; };
+  for (const g of placed) g.at = at(g.a);
   const colW = px - PAD - 28, bottom = height - FOOT - PAD;
   // Split by x so each column gets about half the label lines.
   const rows = g => g.items.length + 0.8;
@@ -223,32 +267,39 @@ export function buildIcpPage({ slot, device, bound, image, note = '', width = 14
     const cost = Math.max(acc, total - acc); if (cost < bestCost) { bestCost = cost; best = i; }
   }
   const cols = [byX.slice(0, best), byX.slice(best)].map(c => c.sort((a, b) => a.at[1] - b.at[1] || a.at[0] - b.at[0]));
-  const GAP = 7, need = Math.max(...cols.map(c => c.reduce((n, g) => n + rows(g), 0) * 19 + c.length * GAP));
+  const GAP = 7, need = Math.max(1, ...cols.map(c => c.reduce((n, g) => n + rows(g), 0) * 19 + c.length * GAP));
   const k = Math.min(1.15, (bottom - TOP) / need), LH = 19 * k, fs = 14 * k;
   const blocks = [], lines = [];
   cols.forEach((col, side) => {
     const hs = col.map(g => rows(g) * LH);
-    const tops = col.map((g, i) => py + g.at[1] * s - hs[i] / 2);
+    const tops = col.map((g, i) => g.at[1] - hs[i] / 2);
     for (let i = 0; i < tops.length; i++) tops[i] = Math.max(tops[i], i ? tops[i - 1] + hs[i - 1] + GAP : TOP);
     for (let i = tops.length - 1; i >= 0; i--) tops[i] = Math.min(tops[i], i < tops.length - 1 ? tops[i + 1] - hs[i] - GAP : bottom - hs[i]);
     col.forEach((g, i) => {
-      const left = side ? px + pw + 28 : PAD, ax = px + g.at[0] * s, ay = py + g.at[1] * s, ly = tops[i] + 0.4 * LH;
+      const left = side ? pr + 28 : PAD, [ax, ay] = g.at, ly = tops[i] + 0.4 * LH;
       const colour = g.items[0].colour, ex = side ? left - 6 : left + colW + 6;
       lines.push(`<line x1="${ax.toFixed(1)}" y1="${ay.toFixed(1)}" x2="${ex.toFixed(1)}" y2="${ly.toFixed(1)}" stroke="${colour}"/>` +
         `<circle cx="${ax.toFixed(1)}" cy="${ay.toFixed(1)}" r="5" fill="${colour}"/>`);
-      blocks.push(`<div class="b ${side ? 'r' : 'l'}" style="left:${left}px;top:${tops[i].toFixed(1)}px;width:${colW}px">` +
+      blocks.push(`<div class="b ${side ? 'r' : 'l'}" style="left:${left.toFixed(1)}px;top:${tops[i].toFixed(1)}px;width:${colW.toFixed(1)}px">` +
         `<div class="h">${esc(g.name)} <span>${esc(inputLabel(g.t))}</span></div>` +
         g.items.map(it => `<div class="i"><i style="background:${it.colour}"></i>${esc(it.text)}${it.extra ? ` <em>${esc(it.extra)}</em>` : ''}</div>`).join('') + '</div>');
     });
   });
-  const looseItems = loose.flatMap(g => g.items.map(it => `<div class="i"><span>${esc(inputLabel(g.t))}</span><i style="background:${it.colour}"></i>${esc(it.text)}${it.extra ? ` <em>${esc(it.extra)}</em>` : ''}</div>`));
-  const title = slot ? `WINWING ICP · ${esc(slot)}${device ? ` (${esc(device)})` : ''} · ${groups.reduce((n, g) => n + g.items.length, 0)} bindings` : 'WINWING ICP · not reported by the game log';
+  const looseItems = loose.flatMap(g => g.items.map(it => `<div class="i"><span>${esc(inputLabel(g.t))}${g.name ? ' ' + esc(g.name) : ''}</span>` +
+    `<i style="background:${it.colour}"></i>${esc(it.text)}${it.extra ? ` <em>${esc(it.extra)}</em>` : ''}</div>`));
+  const pics = vs.map((v, i) => { const r = R[i];
+    return `<div class="v${v.invert ? ' inv' : ''}" style="left:${r.x.toFixed(1)}px;top:${r.y.toFixed(1)}px;width:${r.w.toFixed(1)}px;height:${r.h.toFixed(1)}px">` +
+      `<img src="${v.src}" alt="" style="left:${(-v.c.x0 * v.width * r.s).toFixed(1)}px;top:${(-v.c.y0 * v.height * r.s).toFixed(1)}px;` +
+      `width:${(v.width * r.s).toFixed(1)}px;height:${(v.height * r.s).toFixed(1)}px"></div>`; });
+  const title = slot ? `${esc(heading)} · ${esc(slot)}${device ? ` (${esc(device)})` : ''} · ${groups.reduce((n, g) => n + g.items.length, 0)} bindings`
+    : `${esc(heading)} · not reported by the game log`;
   return `<!doctype html><meta charset="utf-8"><style>
 *{margin:0;box-sizing:border-box}html,body{width:${width}px;height:${height}px;overflow:hidden;background:#0d1117}
 body{position:relative;font-family:"Segoe UI",Arial,sans-serif;color:#e6edf3}
 .t{position:absolute;left:${PAD}px;top:12px;font-size:20px;font-weight:600}.t span{font-size:14px;font-weight:400;color:#8b949e;margin-left:12px}
-img{position:absolute;left:${px.toFixed(1)}px;top:${py}px;width:${pw.toFixed(1)}px;height:${ph.toFixed(1)}px;filter:invert(1);opacity:.8;mix-blend-mode:screen}
-svg{position:absolute;left:0;top:0}line{stroke-width:2;opacity:.75}
+.v{position:absolute;overflow:hidden;border-radius:8px;background:#fff}.v img{position:absolute}
+.v.inv{overflow:visible;background:none}.v.inv img{filter:invert(1);opacity:.8;mix-blend-mode:screen}
+svg{position:absolute;left:0;top:0}line{stroke-width:2;opacity:.75}circle{stroke:#0d1117;stroke-width:1.5}
 .b{position:absolute}.b.l{text-align:right}.h{font-size:${(fs * 0.85).toFixed(1)}px;line-height:${(LH * 0.8).toFixed(1)}px;color:#8b949e;font-weight:600}
 .h span{font-weight:400;font-family:Consolas,monospace}
 .i{font-size:${fs.toFixed(1)}px;line-height:${LH.toFixed(1)}px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600}
@@ -258,8 +309,16 @@ em{font-style:normal;font-weight:400;font-size:.8em;color:#f0c674}
 .f .c{grid-column:1/-1;font-size:13px;color:#8b949e;line-height:26px}.f .i{font-size:13px;line-height:20px}.f .i span{font-family:Consolas,monospace;color:#8b949e;margin-right:8px}
 </style>
 <div class="t">${title}<span>${esc(note)}</span></div>
-<img src="${image}" alt="">
+${pics.join('\n')}
 <svg width="${width}" height="${height}">${lines.join('')}</svg>
 ${blocks.join('\n')}
-${loose.length ? `<div class="f"><div class="c">Bound but not on the picture (no verified spot):</div>${looseItems.join('')}</div>` : ''}`;
+${loose.length ? `<div class="f"><div class="c">Bound but not on the picture (${esc(looseNote)}):</div>${looseItems.join('')}</div>` : ''}`;
+}
+
+// ICP chart: the labelled ICP drawing (inverted onto the dark page) with the measured ICP_ANCHORS.
+export function buildIcpPage({ slot, device, bound, image, note = '', width = 1400, height = 960 }) {
+  const anchors = Object.fromEntries(Object.entries(ICP_ANCHORS).map(([t, [x, y]]) =>
+    [t, { view: 0, x: x / ICP_IMAGE.width, y: y / ICP_IMAGE.height, name: ICP_CONTROLS[t] || '' }]));
+  return buildDevicePage({ heading: 'WINWING ICP', slot, device, bound, anchors, names: ICP_CONTROLS, note, width, height,
+    views: [{ src: image, width: ICP_IMAGE.width, height: ICP_IMAGE.height, invert: true }], looseNote: 'no verified spot' });
 }

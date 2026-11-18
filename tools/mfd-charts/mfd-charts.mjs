@@ -3,13 +3,15 @@
 //   node tools/mfd-charts/mfd-charts.mjs --watch    poll the profile, Game.log and saved markers; re-render on change
 // Options: --out <dir> (default data/mfd-charts)  --size <px> (default 768)  --interval <s> (default 3)
 //          --sc-root <LIVE folder>  --parent-pid <pid> (exit when that process ends)
+// Also renders icp.png, joystick.png and throttle.png for the MFD charts window.
 // Reads only: actionmaps.xml, Game.log, data/viewer-preferences.json. Never writes to the game folder.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFile, execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { MFDS, parseSlots, parseBindings, parseMarkers, slotFor, buildPage, clampSpacing, DEFAULT_SPACING, deviceBindings, ICP_CONTROLS, buildIcpPage } from './model.mjs';
+import { MFDS, parseSlots, parseBindings, parseMarkers, slotFor, buildPage, clampSpacing, DEFAULT_SPACING, deviceBindings, ICP_CONTROLS, buildIcpPage,
+  deviceMarkers, markerCrops, buildDevicePage } from './model.mjs';
 
 const APP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const arg = (name, def) => { const i = process.argv.indexOf('--' + name); return i > 0 && process.argv[i + 1] ? process.argv[i + 1] : def; };
@@ -24,9 +26,22 @@ const PREFS = path.join(APP, 'data', 'viewer-preferences.json');
 const REFRESH = path.join(OUT, 'refresh.flag');
 const SETTINGS = path.join(OUT, 'settings.json'); // { "osbSpacing": 0.15 } written by the MFD charts window
 const readSpacing = () => { try { return clampSpacing(JSON.parse(fs.readFileSync(SETTINGS, 'utf8')).osbSpacing); } catch { return DEFAULT_SPACING; } };
-const { initialAnchors } = await import(pathToFileURL(path.join(APP, 'public', 'devices.js')).href);
+const { initialAnchors, devices: DEVICES } = await import(pathToFileURL(path.join(APP, 'public', 'devices.js')).href);
 const ICP_IMAGE_SRC = 'data:image/png;base64,' + fs.readFileSync(path.join(APP, 'tools', 'mfd-charts', 'icp-panel.png')).toString('base64');
 const ICP_W = 1400, ICP_H = 960;
+// Joystick and throttle charts use the app's device pictures and the user's press-to-show markers (data/viewer-preferences.json).
+const imageSize = b => { if (b.readUInt32BE(0) === 0x89504e47) return { width: b.readUInt32BE(16), height: b.readUInt32BE(20) };
+  for (let i = 2; i < b.length - 9;) { const m = b[i + 1], len = b.readUInt16BE(i + 2);
+    if (m >= 0xc0 && m <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(m)) return { width: b.readUInt16BE(i + 7), height: b.readUInt16BE(i + 5) };
+    i += 2 + len; }
+  throw new Error('Unknown image size'); };
+const PICTURE_CHARTS = [
+  { key: 'joystick', dev: 'orion', match: /Orion/i, heading: 'WINWING Orion 2 / F-16 joystick' },
+  { key: 'throttle', dev: 'twcs', match: /TWCS/i, heading: 'Thrustmaster TWCS throttle' },
+].map(c => ({ ...c, views: DEVICES.find(d => d.id === c.dev).images.map(f => {
+  const b = fs.readFileSync(path.join(APP, 'public', 'assets', f));
+  return { src: `data:image/${f.endsWith('.png') ? 'png' : 'jpeg'};base64,${b.toString('base64')}`, ...imageSize(b) };
+}) }));
 const EDGE = ['C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe', 'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe']
   .find(p => fs.existsSync(p));
 
@@ -86,6 +101,17 @@ async function update(force = false) {
   if (icpChanged) render(icpHtml, icpPng, ICP_W, ICP_H);
   lastHtml.icp = icpHtml;
   status.icp = { slot: icp, device: icp ? slots[icp] : null, image: icpPng, rendered: icpChanged, bindings: deviceBindings(icp, bound, ICP_CONTROLS) };
+  const anchors = initialAnchors();
+  for (const c of PICTURE_CHARTS) {
+    const slot = slotFor(slots, c.match), marks = deviceMarkers(prefs, anchors, c.dev), crops = markerCrops(marks, c.views.length);
+    const html = buildDevicePage({ heading: c.heading, slot, device: slot ? slots[slot] : null, bound, anchors: marks, width: ICP_W, height: ICP_H,
+      views: c.views.map((v, i) => ({ ...v, crop: crops[i] })), note: running ? 'live game' : 'last game session' });
+    const png = path.join(OUT, c.key + '.png'), changed = force || html !== lastHtml[c.key] || !fs.existsSync(png);
+    if (changed) render(html, png, ICP_W, ICP_H);
+    lastHtml[c.key] = html;
+    const names = Object.fromEntries(Object.entries(marks).map(([t, m]) => [t, m.name || '(marked, unnamed)']));
+    status[c.key] = { slot, device: slot ? slots[slot] : null, image: png, rendered: changed, bindings: deviceBindings(slot, bound, names) };
+  }
   fs.writeFileSync(path.join(OUT, 'status.json'), JSON.stringify(status, null, 2));
   return status;
 }

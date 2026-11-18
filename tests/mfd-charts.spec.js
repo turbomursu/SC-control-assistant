@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
-import { parseSlots, parseBindings, parseMarkers, layoutButtons, buildPage, osbPositions, deviceBindings, ICP_CONTROLS, buildIcpPage } from '../tools/mfd-charts/model.mjs';
+import { parseSlots, parseBindings, parseMarkers, layoutButtons, buildPage, osbPositions, deviceBindings, ICP_CONTROLS, buildIcpPage,
+  deviceMarkers, markerCrops, buildDevicePage } from '../tools/mfd-charts/model.mjs';
 
 test('slots follow enumeration, then the latest pp_resortdevices dump', () => {
   const log = [
@@ -64,6 +65,30 @@ test('ICP chart places pictured controls and lists the rest below the picture', 
   expect(buildIcpPage({ slot: null, bound: b, image: 'x.png' })).toContain('not reported by the game log');
 });
 
+test('device markers convert every input kind and place bindings on cropped, stacked views', () => {
+  const prefs = { markers: {
+    '4098:bea9|b32|a10|#1|button|2': { device: 'orion', view: 0, x: 44.5, y: 12, spot: 'orion-8' },
+    '4098:bea9|b32|a10|#0|hat|9|up': { device: 'orion', view: 0, x: 54, y: 4.5, spot: 'orion-1' },
+    '4098:bea9|b32|a10|#0|axis|0': { device: 'orion', view: 0, x: 48, y: 51 },
+    '4098:bea9|b32|a10|#0|button|0': { device: 'orion', view: 1, x: 37, y: 33, spot: 'orion-shaker-trigger' },
+    '4098:bea9|b32|a10|#2|axis|0': { device: 'orion', view: 0, x: 10, y: 10 },
+    '044f:b687|b14|a10|#0|button|1': { device: 'twcs', view: 0, x: 57, y: 43 } } };
+  const anchors = [{ id: 'orion-8', name: 'Upper left hat up' }, { id: 'orion-1', name: 'Trim up' }, { id: 'orion-shaker-trigger', name: 'Shaker trigger' }];
+  const m = deviceMarkers(prefs, anchors, 'orion');
+  expect(Object.keys(m).sort()).toEqual(['button1', 'button35', 'hat1_up', 'x']);
+  expect(m.button35).toEqual({ view: 0, x: 0.445, y: 0.12, name: 'Upper left hat up' });
+  expect(m.x.name).toBe('');
+  const crops = markerCrops(m, 3);
+  expect(crops[0].x0).toBeCloseTo(0.365); expect(crops[0].y1).toBeCloseTo(0.59); expect(crops[2]).toBeNull();
+  const b = parseBindings(`<actionmap name="spaceship_movement"><action name="v_roll"><rebind input="js1_x"/></action>
+    <action name="v_attack1"><rebind input="js1_button1"/><rebind input="js1_button3"/></action></actionmap>`);
+  const views = [{ src: 'a.jpg', width: 1600, height: 1600, crop: crops[0] }, { src: 'b.jpg', width: 1600, height: 1600, crop: crops[1] }];
+  const html = buildDevicePage({ heading: 'Joystick', slot: 'js1', device: 'Orion', bound: b, views, anchors: m });
+  expect((html.match(/<line /g) || []).length).toBe(2);
+  expect(html.slice(html.indexOf('class="f"'))).toContain('b3');
+  const tops = [...html.matchAll(/class="v" style="left:([\d.]+)px;top:([\d.]+)px/g)].map(x => [+x[1], +x[2]]);
+  expect(tops).toHaveLength(2); expect(tops[1][1]).toBeGreaterThan(tops[0][1]); // stacked, so no leader line crosses the other picture
+});
 test('page reports an MFD the game did not list', () => {
   const html = buildPage({ title: 'MFD LEFT', slot: null, bound: {}, markers: [], note: 'game not running' });
   expect(html).toContain('Not reported by the game log');
