@@ -317,7 +317,7 @@ test('shaker upgrade preserves saved work, removes only adapter anchor and conne
   expect(response.ok()).toBe(true);
   await page.reload();
   await expect(page.locator('#message')).toContainText('Orion updated to shaker-kit photos');
-  await expect(page.locator('#message')).toContainText('TWCS throttle replaced by the Orion 2 throttle / StrikeAce EX II (2 TWCS anchors removed)');
+  await expect(page.locator('#message')).toContainText('TWCS throttle replaced by the Orion 2 throttle / StrikeAce EX II (2 anchors removed)');
   await expect(page.locator('#deviceImage')).toHaveAttribute('src', '/assets/orion-shaker-2.jpg');
   await expect.poll(() => page.locator('#deviceImage').evaluate(img => img.complete && img.naturalWidth === 1600)).toBe(true);
   await expect(page.locator('[data-anchor="orion-23"]')).toHaveCount(0);

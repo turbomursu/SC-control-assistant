@@ -381,6 +381,31 @@ The only writable files are in the app's data directory; the game profiles and
 third-party editor installation are never written. Runtime requests stay on
 127.0.0.1. No profile data or telemetry is sent externally.
 
+## Device profiles
+
+Each physical device is described by a JSON profile in `public\devices\`, listed in
+`public\devices\index.json`. Changing or adding hardware means editing these files,
+not the code. A profile holds:
+
+- `id`, `name`, `maker`, `usb` (lowercase `vendor:product`, as Windows reports it)
+  and `interfaces` (how many game-controller interfaces it reports);
+- `gameName`: text in the device name the game reports (`Game.log`, the profile's
+  `Product`), e.g. `Orion Throttle`; the MFD charts find the device's jsN with it;
+- `images`: its pictures in `public\assets\` (one per view) and a `note`;
+- `anchors`: the named photo spots (`id`, `view`, `name`, `x`/`y` in percent, `kind`
+  button or axis). `since` marks spots added after projects already existed, so the
+  old editor adds them to those projects;
+- `chart` (optional): how the MFD charts tool draws the device: `mfd` (bezel labels
+  on an MFD screen), `picture` (a joystick/throttle chart from the photos and your
+  markers) or `icp` (the labelled ICP drawing, with `controls` names and measured
+  `points`).
+
+Spot IDs are saved in projects and photo markers, so never renumber or reuse one.
+Retire a device by listing its id under `retired.devices` in `index.json`, or a single
+spot under `retired.anchors`; raise `templateVersion` and add an `upgrades` note when
+older projects need upgrading. The profiles are checked when the app loads, and a
+mistake (repeated spot id, missing view, bad USB ID…) is reported with the file name.
+
 ## Images and limitations
 
 Real device photographs are extracted from GPL-2.0

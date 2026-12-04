@@ -1,11 +1,14 @@
 // Pure helpers for the MFD screen charts: game slots from Game.log, bindings from actionmaps.xml,
 // saved press-to-show markers, and the 1:1 HTML page that is rendered to a PNG for each MFD screen.
 import { readActions, explicitBindings } from '../../public/actionmaps.js';
+import { devices, gameMatch } from '../../public/devices.js';
 
-export const MFDS = [
-  { dev: 'mfd-l', match: /MFD1-L/i, title: 'MFD LEFT', file: 'mfd-l' },
-  { dev: 'mfd-r', match: /MFD1-R/i, title: 'MFD RIGHT', file: 'mfd-r' },
-];
+// Which devices get which chart comes from the device profiles (public/devices/*.json, "chart").
+const chartDevices = type => devices.filter(d => d.chart?.type === type);
+export const MFDS = chartDevices('mfd').map(d => ({ dev: d.id, match: gameMatch(d), title: d.chart.title, file: d.chart.file }));
+// Picture charts (joystick, throttle): the device's photos with the user's press-to-show markers.
+export const PICTURE_CHARTS = chartDevices('picture').map(d => ({ key: d.chart.file, dev: d.id, match: gameMatch(d), heading: d.chart.heading, images: d.images }));
+
 
 const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
 
@@ -24,27 +27,14 @@ export function parseSlots(log) {
 
 export const slotFor = (slots, re) => Object.keys(slots).find(js => re.test(slots[js])) || null;
 
-// WINWING ICP physical controls, from the user's numbered ICP picture (button N = game buttonN), the user's labelled
-// ICP drawing (tools/mfd-charts/icp-panel.png) and the user's axis names. Inputs not in the numbered picture
-// (e.g. the DRIFT C/O and GAIN switches, hat1, slider1) are left unnamed rather than guessed.
-const ICP_KEYS = Object.fromEntries([
-  [1, 'COM1'], [2, 'COM2'], [3, 'IFF'], [4, 'LIST'], [5, 'A-A'], [6, 'A-G'],
-  [7, 'T-ILS 1'], [8, 'ALOW 2'], [9, 'key 3'], [10, 'RCL'], [11, 'STPT 4'], [12, 'CRUS 5'], [13, 'TIME 6'], [14, 'ENTR'],
-  [15, 'MARK 7'], [16, 'FIX 8'], [17, 'A-CAL 9'], [18, 'M-SEL 0'], [19, 'rocker up'], [20, 'rocker down'],
-  [21, '4-way push'], [22, '4-way up'], [23, '4-way SEQ (right)'], [24, '4-way down'], [25, '4-way RTN (left)'],
-  [29, 'WX'], [30, 'FLIR up'], [31, 'FLIR down'],
-].map(([n, t]) => ['button' + n, `${t} (#${n})`]));
-export const ICP_CONTROLS = { ...ICP_KEYS, y: 'SYM wheel', roty: 'BRT wheel', x: 'RET DEPR wheel', rotx: 'CONT wheel' };
+// The ICP chart: a labelled drawing with measured control centres and physical names (button N = game buttonN, from
+// the user's numbered ICP picture). Inputs not on the picture are left unnamed rather than guessed. All from icp.json.
+const icpDevice = chartDevices('icp')[0];
+export const ICP = icpDevice ? { dev: icpDevice.id, match: gameMatch(icpDevice), ...icpDevice.chart } : null;
+export const ICP_CONTROLS = ICP?.controls || {};
+export const ICP_IMAGE = { width: ICP?.width || 1, height: ICP?.height || 1 };
+export const ICP_ANCHORS = ICP?.points || {};
 
-// Control centres in icp-panel.png pixels (412x488), measured on the picture.
-export const ICP_IMAGE = { width: 412, height: 488 };
-export const ICP_ANCHORS = {
-  ...Object.fromEntries([71, 124, 176, 228, 281, 334].map((x, i) => ['button' + (i + 1), [x, 209]])),
-  ...Object.fromEntries([266, 319, 371].flatMap((y, r) => [82, 135, 187, 254].map((x, c) => ['button' + (7 + r * 4 + c), [x, y]]))),
-  button19: [83, 423], button20: [83, 444], button21: [162, 434], button22: [162, 406], button23: [182, 434], button24: [162, 463],
-  button25: [142, 434], button29: [325, 279], button30: [325, 324], button31: [325, 350],
-  y: [22, 262], roty: [22, 400], x: [390, 265], rotx: [390, 405],
-};
 
 const inputLabel = t => /^button\d+$/.test(t) ? t.replace('button', 'b') : /^hat/.test(t) ? t.replace('_', ' ') : 'axis ' + t;
 // Flat, sorted binding list for one jsN slot (buttons, then hats, then axes), e.g. for the ICP list in the MFD charts window.
@@ -90,7 +80,7 @@ export function parseMarkers(prefs, anchors) {
   const out = {};
   for (const [key, mk] of Object.entries(prefs?.markers || {})) {
     const [, b, , iface, kind, index] = key.split('|');
-    if (kind !== 'button' || !/^mfd-/.test(mk.device)) continue;
+    if (kind !== 'button' || !MFDS.some(m => m.dev === mk.device)) continue;
     (out[mk.device] ||= []).push({ token: `button${(b === 'b32' ? 32 * +iface.slice(1) : 0) + +index + 1}`, spot: anchorName[mk.spot] || '' });
   }
   return out;
@@ -322,6 +312,6 @@ ${loose.length ? `<div class="f"><div class="c">Bound but not on the picture (${
 export function buildIcpPage({ slot, device, bound, image, note = '', width = 1400, height = 960 }) {
   const anchors = Object.fromEntries(Object.entries(ICP_ANCHORS).map(([t, [x, y]]) =>
     [t, { view: 0, x: x / ICP_IMAGE.width, y: y / ICP_IMAGE.height, name: ICP_CONTROLS[t] || '' }]));
-  return buildDevicePage({ heading: 'WINWING ICP', slot, device, bound, anchors, names: ICP_CONTROLS, note, width, height,
+  return buildDevicePage({ heading: ICP?.heading || 'ICP', slot, device, bound, anchors, names: ICP_CONTROLS, note, width, height,
     views: [{ src: image, width: ICP_IMAGE.width, height: ICP_IMAGE.height, invert: true }], looseNote: 'no verified spot' });
 }

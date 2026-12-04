@@ -384,7 +384,7 @@ const server = http.createServer(async (req, res) => {
     const relative = decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname);
     const file = path.resolve(publicDir, `.${relative}`);
     if (!file.startsWith(publicDir + path.sep)) return send(res, 403, { error: 'Outside public directory.' });
-    const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.txt': 'text/plain' };
+    const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.txt': 'text/plain', '.json': 'application/json' };
     const bytes = await readFile(file);
     res.writeHead(200, { 'Content-Type': types[path.extname(file)] || 'text/plain' });
     res.end(bytes);

@@ -1,0 +1,9 @@
+{
+  "templateVersion": 3,
+  "devices": ["orion", "orion-throttle", "mfd-l", "mfd-r", "icp"],
+  "retired": { "devices": ["twcs"], "anchors": ["orion-23"] },
+  "upgrades": {
+    "2": "Orion updated to shaker-kit photos, with left thumb hat anchors and no Z-axis adapter.",
+    "3": "TWCS throttle replaced by the Orion 2 throttle / StrikeAce EX II{removed}."
+  }
+}

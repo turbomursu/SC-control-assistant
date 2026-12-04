@@ -10,8 +10,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFile, execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { MFDS, parseSlots, parseBindings, parseMarkers, slotFor, buildPage, clampSpacing, DEFAULT_SPACING, deviceBindings, ICP_CONTROLS, buildIcpPage,
-  deviceMarkers, markerCrops, buildDevicePage } from './model.mjs';
+import { MFDS, PICTURE_CHARTS, ICP, parseSlots, parseBindings, parseMarkers, slotFor, buildPage, clampSpacing, DEFAULT_SPACING, deviceBindings, ICP_CONTROLS,
+  buildIcpPage, deviceMarkers, markerCrops, buildDevicePage } from './model.mjs';
+import { initialAnchors } from '../../public/devices.js';
 
 const APP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const arg = (name, def) => { const i = process.argv.indexOf('--' + name); return i > 0 && process.argv[i + 1] ? process.argv[i + 1] : def; };
@@ -26,8 +27,7 @@ const PREFS = path.join(APP, 'data', 'viewer-preferences.json');
 const REFRESH = path.join(OUT, 'refresh.flag');
 const SETTINGS = path.join(OUT, 'settings.json'); // { "osbSpacing": 0.15 } written by the MFD charts window
 const readSpacing = () => { try { return clampSpacing(JSON.parse(fs.readFileSync(SETTINGS, 'utf8')).osbSpacing); } catch { return DEFAULT_SPACING; } };
-const { initialAnchors, devices: DEVICES } = await import(pathToFileURL(path.join(APP, 'public', 'devices.js')).href);
-const ICP_IMAGE_SRC = 'data:image/png;base64,' + fs.readFileSync(path.join(APP, 'tools', 'mfd-charts', 'icp-panel.png')).toString('base64');
+const ICP_IMAGE_SRC = ICP && 'data:image/png;base64,' + fs.readFileSync(path.join(APP, ICP.image)).toString('base64');
 const ICP_W = 1400, ICP_H = 960;
 // Joystick and throttle charts use the app's device pictures and the user's press-to-show markers (data/viewer-preferences.json).
 const imageSize = b => { if (b.readUInt32BE(0) === 0x89504e47) return { width: b.readUInt32BE(16), height: b.readUInt32BE(20) };
@@ -35,10 +35,7 @@ const imageSize = b => { if (b.readUInt32BE(0) === 0x89504e47) return { width: b
     if (m >= 0xc0 && m <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(m)) return { width: b.readUInt16BE(i + 7), height: b.readUInt16BE(i + 5) };
     i += 2 + len; }
   throw new Error('Unknown image size'); };
-const PICTURE_CHARTS = [
-  { key: 'joystick', dev: 'orion', match: /Orion Joystick/i, heading: 'WINWING Orion 2 / F-16 joystick' },
-  { key: 'throttle', dev: 'orion-throttle', match: /Orion Throttle/i, heading: 'WINWING Orion 2 throttle / StrikeAce EX II' },
-].map(c => ({ ...c, views: DEVICES.find(d => d.id === c.dev).images.map(f => {
+const CHARTS = PICTURE_CHARTS.map(c => ({ ...c, views: c.images.map(f => {
   const b = fs.readFileSync(path.join(APP, 'public', 'assets', f));
   return { src: `data:image/${f.endsWith('.png') ? 'png' : 'jpeg'};base64,${b.toString('base64')}`, ...imageSize(b) };
 }) }));
@@ -95,14 +92,16 @@ async function update(force = false) {
     const n = slot ? Object.keys(bound).filter(k => k.startsWith(slot + '_')).reduce((s, k) => s + bound[k].length, 0) : 0;
     status.mfds[m.dev] = { slot, device: slot ? slots[slot] : null, bindings: n, image: png, rendered: changed };
   }
-  const icp = slotFor(slots, /\bICP\b/i);
-  const icpHtml = buildIcpPage({ slot: icp, device: icp ? slots[icp] : null, bound, image: ICP_IMAGE_SRC, note: running ? 'live game' : 'last game session', width: ICP_W, height: ICP_H });
-  const icpPng = path.join(OUT, 'icp.png'), icpChanged = force || icpHtml !== lastHtml.icp || !fs.existsSync(icpPng);
-  if (icpChanged) render(icpHtml, icpPng, ICP_W, ICP_H);
-  lastHtml.icp = icpHtml;
-  status.icp = { slot: icp, device: icp ? slots[icp] : null, image: icpPng, rendered: icpChanged, bindings: deviceBindings(icp, bound, ICP_CONTROLS) };
+  if (ICP) {
+    const icp = slotFor(slots, ICP.match);
+    const icpHtml = buildIcpPage({ slot: icp, device: icp ? slots[icp] : null, bound, image: ICP_IMAGE_SRC, note: running ? 'live game' : 'last game session', width: ICP_W, height: ICP_H });
+    const icpPng = path.join(OUT, ICP.file + '.png'), icpChanged = force || icpHtml !== lastHtml.icp || !fs.existsSync(icpPng);
+    if (icpChanged) render(icpHtml, icpPng, ICP_W, ICP_H);
+    lastHtml.icp = icpHtml;
+    status.icp = { slot: icp, device: icp ? slots[icp] : null, image: icpPng, rendered: icpChanged, bindings: deviceBindings(icp, bound, ICP_CONTROLS) };
+  }
   const anchors = initialAnchors();
-  for (const c of PICTURE_CHARTS) {
+  for (const c of CHARTS) {
     const slot = slotFor(slots, c.match), marks = deviceMarkers(prefs, anchors, c.dev), crops = markerCrops(marks, c.views.length);
     const html = buildDevicePage({ heading: c.heading, slot, device: slot ? slots[slot] : null, bound, anchors: marks, width: ICP_W, height: ICP_H,
       views: c.views.map((v, i) => ({ ...v, crop: crops[i] })), note: running ? 'live game' : 'last game session' });
