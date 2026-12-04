@@ -1,10 +1,10 @@
+import { parseInput, profileOf } from './actionmaps.js';
+export { parseInput };
+
 export const children = (node, tag) => [...node.children].filter(child => child.tagName === tag);
 const serial = node => new XMLSerializer().serializeToString(node);
-const inputPattern = /^(js[1-9]\d*|kb[1-9]\d*|mo[1-9]\d*|gp[1-9]\d*)_([a-z0-9_+ -]*)$/;
-export function parseInput(input) {
-  const match = input.match(inputPattern);
-  return match ? { device: match[1], control: match[2], blank: !match[2].trim() } : null;
-}
+// Rebind attributes as a plain object, read only when used (the same shape readActions gives).
+const attrsOf = node => Object.fromEntries([...node.attributes].map(attr => [attr.name, attr.value]));
 export function validateInput(input) {
   const parsed = parseInput(input);
   if (!parsed || (!parsed.blank && /\s/.test(parsed.control))) {
@@ -20,18 +20,15 @@ export class Layout {
     this.doc = new DOMParser().parseFromString(xml, 'application/xml');
     if (this.doc.querySelector('parsererror')) throw new Error('Invalid XML. Nothing was imported.');
     const root = this.doc.documentElement;
-    if (root.tagName !== 'ActionMaps') throw new Error('Expected an ActionMaps layout or saved actionmaps.xml.');
-    const profiles = children(root, 'ActionProfiles');
-    if (profiles.length > 1) throw new Error('Multiple ActionProfiles are ambiguous. Export one profile from Star Citizen first.');
-    this.profile = profiles[0] || root;
-    this.wrapped = profiles.length === 1;
+    this.profile = profileOf(root, children, node => node.tagName);
+    this.wrapped = this.profile !== root;
     if (!children(this.profile, 'actionmap').length) throw new Error('No actionmap entries found in this XML.');
   }
   xml() { return serial(this.doc); }
   actions() {
     return children(this.profile, 'actionmap').flatMap((map, mi) => children(map, 'action').map((node, ai) => ({
       id: `${mi}:${ai}`, node, map: map.getAttribute('name') || '', name: node.getAttribute('name') || '',
-      binds: children(node, 'rebind').map((binding, index) => ({ index, input: binding.getAttribute('input') ?? '', node: binding }))
+      binds: children(node, 'rebind').map((binding, index) => ({ index, input: binding.getAttribute('input') ?? '', node: binding, get attrs() { return attrsOf(binding); } }))
     })));
   }
   action(id) {

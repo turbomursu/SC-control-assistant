@@ -1,5 +1,6 @@
 // Pure helpers for the MFD screen charts: game slots from Game.log, bindings from actionmaps.xml,
 // saved press-to-show markers, and the 1:1 HTML page that is rendered to a PNG for each MFD screen.
+import { readActions, explicitBindings } from '../../public/actionmaps.js';
 
 export const MFDS = [
   { dev: 'mfd-l', match: /MFD1-L/i, title: 'MFD LEFT', file: 'mfd-l' },
@@ -7,7 +8,6 @@ export const MFDS = [
 ];
 
 const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
-const attrs = t => Object.fromEntries([...t.matchAll(/(\w+)="([^"]*)"/g)].map(m => [m[1], m[2]]));
 
 // jsN = enumeration index + 1, unless the latest resort dump (pp_resortdevices) moved the device.
 export function parseSlots(log) {
@@ -67,17 +67,19 @@ const THEMES = [
   [/mining/, '#d7b8a8'], [/scanning/, '#26c6da'], [/spaceship_general|seat_general|lights/, '#b0bec5'], [/turret|vehicle_driver/, '#bcaaa4'], [/./, '#bdbdbd'],
 ];
 
-// Non-blank joystick bindings: { "js5_button1": [{ action, colour, tags }] }. Blank overrides (js5_ ) are unbinds and are skipped.
+// Joystick bindings: { "js5_button1": [{ action, map, colour, tags }] }. Which rebinds count is the app's shared rule
+// (public/actionmaps.js): explicit, nonblank rebinds only; blank overrides (js5_ ) are unbinds; a combo is listed under
+// each of its inputs. Invalid XML throws, so the watcher reports it instead of drawing partial charts.
 export function parseBindings(xml) {
   const bound = {};
-  for (const map of xml.matchAll(/<actionmap\b[^>]*name="([^"]*)"[^>]*>([\s\S]*?)<\/actionmap>/g))
-    for (const a of map[2].matchAll(/<action\b[^>]*name="([^"]*)"[^>]*>([\s\S]*?)<\/action>/g))
-      for (const r of a[2].matchAll(/<rebind\b([^>]*)\/?>/g)) {
-        const ra = attrs(r[1]); const m = /^(js\d+)_(.+)$/.exec(ra.input || '');
-        if (!m || !m[2].trim()) continue;
-        const tags = [ra.multiTap && ra.multiTap !== '1' ? `${ra.multiTap}× tap` : '', ra.activationMode ? ra.activationMode.replace(/_/g, ' ') : ''].filter(Boolean);
-        (bound[`${m[1]}_${m[2]}`] ||= []).push({ action: a[1], map: map[1], colour: THEMES.find(t => t[0].test(map[1]))[1], tags });
-      }
+  for (const [input, entries] of explicitBindings(readActions(xml))) {
+    if (!input.startsWith('js')) continue;
+    bound[input] = entries.map(e => ({
+      action: e.action.name, map: e.action.map, colour: THEMES.find(t => t[0].test(e.action.map))[1],
+      tags: [e.multiTap && e.multiTap !== '1' ? `${e.multiTap}× tap` : '', e.activationMode.replace(/_/g, ' '),
+        e.combo ? e.input.replace(/^js\d+_/, '').replace(/\+/g, ' + ') : ''].filter(Boolean),
+    }));
+  }
   return bound;
 }
 

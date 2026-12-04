@@ -2,6 +2,25 @@ import { test, expect } from '@playwright/test';
 import { parseSlots, parseBindings, parseMarkers, layoutButtons, buildPage, osbPositions, deviceBindings, ICP_CONTROLS, buildIcpPage,
   deviceMarkers, markerCrops, buildDevicePage } from '../tools/mfd-charts/model.mjs';
 
+const am = maps => `<ActionMaps>${maps}</ActionMaps>`;
+
+test('MFD bindings use the shared reader: self-closing actions, profiles, comments, entities and combos', () => {
+  const b = parseBindings(`<?xml version="1.0"?>
+    <ActionMaps><ActionProfiles profileName="default">
+      <actionmap name="spaceship_view">
+        <action name="v_empty"/>
+        <action name="v_starmap"><rebind input='js4_button10' activationMode="press&amp;hold"/></action>
+        <!-- <action name="v_commented"><rebind input="js4_button11"/></action> -->
+        <action name="v_combo"><rebind input="js4_button1+button2"/></action>
+      </actionmap>
+    </ActionProfiles></ActionMaps>`);
+  expect(Object.keys(b).sort()).toEqual(['js4_button1', 'js4_button10', 'js4_button2']);
+  expect(b.js4_button10).toEqual([{ action: 'v_starmap', map: 'spaceship_view', colour: expect.any(String), tags: ['press&hold'] }]);
+  expect(b.js4_button2[0]).toMatchObject({ action: 'v_combo', tags: ['button1 + button2'] });
+  expect(() => parseBindings('<ActionMaps><actionmap name="x"><action name="y"></actionmap></ActionMaps>')).toThrow('Invalid XML');
+  expect(() => parseBindings('<actionmap name="x"/>')).toThrow('Expected an ActionMaps');
+});
+
 test('slots follow enumeration, then the latest pp_resortdevices dump', () => {
   const log = [
     'Log started on Sat Aug 29 18:00:00 2026',
@@ -19,8 +38,8 @@ test('slots follow enumeration, then the latest pp_resortdevices dump', () => {
 });
 
 test('blank per-device overrides are not shown as bindings', () => {
-  const b = parseBindings(`<actionmap name="spaceship_movement"><action name="v_a"><rebind input="js5_ "/><rebind input="js5_button3" activationMode="delayed_press"/></action>
-    <action name="v_b"><rebind input="kb1_z"/></action></actionmap>`);
+  const b = parseBindings(am(`<actionmap name="spaceship_movement"><action name="v_a"><rebind input="js5_ "/><rebind input="js5_button3" activationMode="delayed_press"/></action>
+    <action name="v_b"><rebind input="kb1_z"/></action></actionmap>`));
   expect(Object.keys(b)).toEqual(['js5_button3']);
   expect(b.js5_button3[0]).toMatchObject({ action: 'v_a', tags: ['delayed press'] });
 });
@@ -45,9 +64,9 @@ test('bezel spacing keeps the middle button fixed and is clamped', () => {
 });
 
 test('device binding list is sorted buttons, hats, axes with readable inputs', () => {
-  const b = parseBindings(`<actionmap name="spaceship_view"><action name="v_starmap"><rebind input="js4_button10"/></action>
+  const b = parseBindings(am(`<actionmap name="spaceship_view"><action name="v_starmap"><rebind input="js4_button10"/></action>
     <action name="v_x"><rebind input="js4_x"/></action><action name="v_mfd_select_view_comms_long"><rebind input="js4_hat1_left"/></action>
-    <action name="v_y"><rebind input="js4_button2" multiTap="2"/><rebind input="js3_button1"/><rebind input="js4_ "/></action></actionmap>`);
+    <action name="v_y"><rebind input="js4_button2" multiTap="2"/><rebind input="js3_button1"/><rebind input="js4_ "/></action></actionmap>`));
   expect(deviceBindings('js4', b).map(r => [r.input, r.caption, r.extra])).toEqual([
     ['b2', 'Y', '2× tap'], ['b10', 'STARMAP', ''], ['hat1 left', 'COMMS', 'HOLD'], ['axis x', 'X', '']]);
   expect(deviceBindings(null, b)).toEqual([]);
@@ -55,8 +74,8 @@ test('device binding list is sorted buttons, hats, axes with readable inputs', (
 });
 
 test('ICP chart places pictured controls and lists the rest below the picture', () => {
-  const b = parseBindings(`<actionmap name="spaceship_view"><action name="v_starmap"><rebind input="js4_button10"/></action>
-    <action name="v_x"><rebind input="js4_y"/></action><action name="v_lights"><rebind input="js4_hat1_up"/><rebind input="js4_button26"/></action></actionmap>`);
+  const b = parseBindings(am(`<actionmap name="spaceship_view"><action name="v_starmap"><rebind input="js4_button10"/></action>
+    <action name="v_x"><rebind input="js4_y"/></action><action name="v_lights"><rebind input="js4_hat1_up"/><rebind input="js4_button26"/></action></actionmap>`));
   const html = buildIcpPage({ slot: 'js4', device: 'WINWING ICP', bound: b, image: 'x.png' });
   const placed = html.slice(0, html.indexOf('class="f"'));
   expect(placed).toContain('RCL (#10)'); expect(placed).toContain('SYM wheel');
@@ -80,8 +99,8 @@ test('device markers convert every input kind and place bindings on cropped, sta
   expect(m.x.name).toBe('');
   const crops = markerCrops(m, 3);
   expect(crops[0].x0).toBeCloseTo(0.365); expect(crops[0].y1).toBeCloseTo(0.59); expect(crops[2]).toBeNull();
-  const b = parseBindings(`<actionmap name="spaceship_movement"><action name="v_roll"><rebind input="js1_x"/></action>
-    <action name="v_attack1"><rebind input="js1_button1"/><rebind input="js1_button3"/></action></actionmap>`);
+  const b = parseBindings(am(`<actionmap name="spaceship_movement"><action name="v_roll"><rebind input="js1_x"/></action>
+    <action name="v_attack1"><rebind input="js1_button1"/><rebind input="js1_button3"/></action></actionmap>`));
   const views = [{ src: 'a.jpg', width: 1600, height: 1600, crop: crops[0] }, { src: 'b.jpg', width: 1600, height: 1600, crop: crops[1] }];
   const html = buildDevicePage({ heading: 'Joystick', slot: 'js1', device: 'Orion', bound: b, views, anchors: m });
   expect((html.match(/<line /g) || []).length).toBe(2);

@@ -1,4 +1,4 @@
-import { parseInput } from './model.js';
+import { parseInput, explicitBindings } from './actionmaps.js';
 import { devices } from './devices.js';
 import { situations, actionSituations } from './situations.js';
 
@@ -57,24 +57,7 @@ export function physicalToken(physical) {
 const indexes = new WeakMap();
 function bindingIndex(layout) {
   let index = indexes.get(layout);
-  if (!index) {
-    index = new Map();
-    for (const action of layout.actions()) for (const binding of action.binds) {
-      const parsed = parseInput(binding.input);
-      if (!parsed || parsed.blank) continue;
-      const parts = parsed.control.split('+');
-      for (const part of parts) {
-        const input = `${parsed.device}_${part}`;
-        if (!index.has(input)) index.set(input, []);
-        const node = binding.node;
-        index.get(input).push({
-          action, input: binding.input, combo: parts.length > 1,
-          activationMode: node.getAttribute('activationMode') || '', multiTap: node.getAttribute('multiTap') || ''
-        });
-      }
-    }
-    indexes.set(layout, index);
-  }
+  if (!index) indexes.set(layout, index = explicitBindings(layout.actions()));
   return index;
 }
 // Explicit, nonblank rebinds only. Blank per-device overrides are unbinds, and defaults absent from XML are not invented.
