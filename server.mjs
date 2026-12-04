@@ -381,6 +381,8 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, await readFile(path.join(exportDir, filename), 'utf8'), 'application/xml');
     }
     if (req.method !== 'GET') return send(res, 405, { error: 'Method not allowed.' });
+    // The bindings editor moved out of the reference pages; keep old links and bookmarks working.
+    if (url.pathname === '/legacy/editor.html') { res.writeHead(301, { Location: `/editor.html${url.search}` }); return res.end(); }
     const relative = decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname);
     const file = path.resolve(publicDir, `.${relative}`);
     if (!file.startsWith(publicDir + path.sep)) return send(res, 403, { error: 'Outside public directory.' });

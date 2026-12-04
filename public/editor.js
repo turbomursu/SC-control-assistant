@@ -1,6 +1,6 @@
-import { Layout, children, label, parseInput, validateInput } from '../model.js';
-import { devices, initialAnchors, orionTemplateVersion, upgradeDeviceTemplates } from '../devices.js';
-import { situations, situationKey, actionSituations, matchesSituation, validateSituationOverrides } from '../situations.js';
+import { Layout, children, label, parseInput, validateInput } from './model.js';
+import { devices, initialAnchors, orionTemplateVersion, upgradeDeviceTemplates } from './devices.js';
+import { situations, situationKey, actionSituations, matchesSituation, validateSituationOverrides } from './situations.js';
 
 const $ = selector => document.querySelector(selector);
 let layout = null;
@@ -800,8 +800,40 @@ new ResizeObserver(drawWires).observe($('#workbench'));
 new ResizeObserver(fitPicture).observe($('#imageScroll'));
 document.querySelectorAll('[data-close]').forEach(node => node.addEventListener('click', () => node.closest('dialog').close()));
 
-$('#slotsButton').addEventListener('click', safe(() => {
-  requireLayout();
+// Out-of-game equivalent of the console command `pp_resortdevices joystick A B` (see Layout.resortJoysticks):
+// the two slots' bindings and axis settings trade places, each device stays on its slot. Undo reverses it.
+function resortRow(slot, slots) {
+  const from = Number(slot.id.slice(2));
+  const ids = [...new Set([...slots.map(item => item.id), ...Array.from({ length: 16 }, (_, index) => `js${index + 1}`)])]
+    .filter(id => id !== slot.id && /^js\d+$/.test(id)).sort((a, b) => Number(a.slice(2)) - Number(b.slice(2)));
+  const select = element('select', 'resort-select');
+  select.setAttribute('aria-label', `Swap ${slot.id} with`);
+  for (const id of ids) {
+    const known = slots.find(item => item.id === id);
+    const who = !known ? 'not in profile' : known.products.length ? known.products.map(product => product.replace(/\s*\{.*$/, '').trim() || 'unnamed').join(' / ') : 'no device identity';
+    select.append(new Option(`${id} · ${who} · ${known?.references || 0} references`, id.slice(2)));
+  }
+  const command = element('code', 'resort-command');
+  const update = () => { command.textContent = `pp_resortdevices joystick ${from} ${select.value}`; };
+  select.addEventListener('change', update);
+  update();
+  const swap = button('Swap', () => {
+    const to = Number(select.value);
+    let outcome;
+    mutate(() => {
+      outcome = layout.resortJoysticks(from, to);
+      state.resorts = [...(state.resorts || []), [from, to]];
+    });
+    const settings = outcome.settings[from] + outcome.settings[to];
+    notify(`Swapped js${from} ⇄ js${to} in the project: ${outcome.moved[from]} inputs js${from}→js${to}, ${outcome.moved[to]} js${to}→js${from}${settings ? `, ${settings} axis settings` : ''}. Export layout XML to use it in game.`);
+    renderSlotList();
+  }, 'small');
+  const copy = button('Copy console command', () => navigator.clipboard.writeText(command.textContent).then(() => notify('Console command copied.')), 'small');
+  const row = element('div', 'resort-row');
+  row.append(element('span', 'hint', `Resort ${slot.id} with`), select, swap, copy, command);
+  return row;
+}
+function renderSlotList() {
   const slots = layout.slots();
   for (const anchor of state.anchors.filter(item => item.input)) {
     const id = parseInput(anchor.input).device;
@@ -823,8 +855,17 @@ $('#slotsButton').addEventListener('click', safe(() => {
       notify(`${slot.id} local note saved. XML identity and bindings unchanged.`);
     }, 'small');
     row.append(select, note, saveNote);
+    if (/^js\d+$/.test(slot.id)) row.append(resortRow(slot, slots));
     return row;
   }));
+  const done = state.resorts || [];
+  $('#resortHistory').textContent = done.length
+    ? `Swaps in this project, in order: ${done.map(([a, b]) => `pp_resortdevices joystick ${a} ${b}`).join(' · ')}. Undo reverses the last one; swapping the same pair again also undoes it.`
+    : '';
+}
+$('#slotsButton').addEventListener('click', safe(() => {
+  requireLayout();
+  renderSlotList();
   $('#slotsDialog').showModal();
 }));
 $('#settingsButton').addEventListener('click', safe(() => {

@@ -85,33 +85,16 @@ or —). Rows that differ are highlighted, and the heading counts them.
   are not shown.
 - The choices are remembered; choose "none" to go back to the plain list.
 
-### Resorting devices (pp_resortdevices)
+### Editing
 
-Press a control, then open **Resort jsN with another slot** under its slot. Pick
-the other slot and click **Swap**. This changes the editor project the same way the
-game console command `pp_resortdevices joystick A B` changes the game's profile
-(the command is shown and can be copied):
+The main window only shows bindings; it never changes them. Bindings are normally
+edited in the game. For edits outside the game (resorting jsN slots, drawing
+bindings onto the photos, exporting a layout XML), **Bindings editor ↗** in the
+header opens the bindings editor in its own window; clicking it again brings that
+window back. When **Bindings from** is the editor project, the main window shows
+the project's latest saved state whenever it is focused again.
 
-- every `jsA_` input becomes `jsB_` and back, including blank overrides;
-- the axis settings inside the two joystick `<options>` (invert, exponent…) trade
-  places;
-- each `<options>` keeps its `instance` and `Product`, so each device stays on its
-  slot. The pressed controller then does what the other slot did.
-
-The LIVE profile is never written. When viewing it, Swap asks to copy it into the
-editor project first (photo calibration and situation groups kept; the previous
-project is saved as `data\workspace.previous.json`). If the controller's slot was
-only guessed, it is pinned to that slot so the guess can't follow the moved
-bindings. Swapping the same pair again undoes it. The project lists the swaps in
-order, and **Save project as new layout XML…** writes a new export file. The
-command's effect on the file is based on observations of SC 4.10 by the
-[bindsight](https://github.com/w00zla/bindsight) project, which also saw the game
-leave two blank overrides unmoved; this tool moves every token. Not verified in
-game by this tool.
-
-The previous pages are kept as working references under **Reference pages**:
-`/legacy/editor.html` (binding editor, XML import/export) and
-`/legacy/controls.html` (control inspector).
+The control inspector is kept under **Reference pages** (`/legacy/controls.html`).
 
 ## MFD screen charts
 
@@ -180,9 +163,11 @@ Limitations:
 - SimAppPro 4X32 marker numbers are converted as interface #k button b →
   button 32k+b+1. This conversion is inferred.
 
-## Binding editor (reference page)
+## Bindings editor
 
-Open `http://127.0.0.1:4173/legacy/editor.html`.
+Opens in its own window from **Bindings editor ↗** in the main window's header, or
+at `http://127.0.0.1:4173/editor.html` (the old `/legacy/editor.html` address
+forwards there). It edits a local project, never the game's files.
 
 1. On first launch, the app reads the existing LIVE `actionmaps.xml` **without
    modifying it**. Later launches restore your local project. **Read LIVE profile**
@@ -221,6 +206,28 @@ Open `http://127.0.0.1:4173/legacy/editor.html`.
    `LIVE\user\client\0\controls\mappings`, then use LIVE's Advanced Controls
    Customization / Control Profiles import. Back up the game settings first,
    review in-game device assignments, and test the controls.
+
+### Resorting devices (pp_resortdevices)
+
+Open **Controller slots**. Under a jsN slot, pick the other slot in **Resort jsN
+with** and click **Swap**. This changes the project the same way the game console
+command `pp_resortdevices joystick A B` changes the game's profile (the command is
+shown and can be copied):
+
+- every `jsA_` input becomes `jsB_` and back, including blank overrides;
+- the axis settings inside the two joystick `<options>` (invert, exponent…) trade
+  places;
+- each `<options>` keeps its `instance` and `Product`, so each device stays on its
+  slot and then does what the other slot did.
+
+**Undo** reverses a swap, and swapping the same pair again also undoes it. The
+dialog lists the swaps in order; **Export layout XML** writes the result as a new
+layout file. To resort the game's current bindings, click **Read LIVE profile**
+first (the LIVE profile itself is never written). The command's effect on the file
+is based on observations of SC 4.10 by the
+[bindsight](https://github.com/w00zla/bindsight) project, which also saw the game
+leave two blank overrides unmoved; this tool moves every token. Not verified in
+game by this tool.
 
 ## Preservation and device identity
 

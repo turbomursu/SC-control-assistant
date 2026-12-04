@@ -54,7 +54,7 @@ async function api(url, options = {}) {
 function editorLink(action, input, text) {
   const query = new URLSearchParams({ actionmap: action.map, action: action.name, input });
   if ($('#suggestionSituation').value === 'fps') query.set('situation', 'fps');
-  const link = el('a', '', text); link.href = `/legacy/editor.html?${query}`; return link;
+  const link = el('a', '', text); link.href = `/editor.html?${query}`; return link;
 }
 function contextNames(action) {
   const groups = actionSituations(action, workspace.situationOverrides || {});

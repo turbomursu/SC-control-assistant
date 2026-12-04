@@ -39,7 +39,7 @@ const reference = `<ActionMaps version="1" profileName="reference">
 
 test.beforeEach(async ({ page }) => {
   page.on('dialog', dialog => dialog.accept());
-  await page.goto('/legacy/editor.html');
+  await page.goto('/editor.html');
   await expect(page.locator('#saveStatus')).not.toContainText('Starting');
   await page.locator('#importXml').setInputFiles({ name: 'control-test.xml', mimeType: 'application/xml', buffer: Buffer.from(current) });
   await page.locator('#save').click();

@@ -42,7 +42,7 @@ const activePath = String.raw`C:\Program Files\Roberts Space Industries\StarCiti
 const exportPath = String.raw`C:\Program Files\Roberts Space Industries\StarCitizen\LIVE\user\client\0\controls\mappings\layout_290806_exported.xml`;
 
 test.beforeEach(async ({ page }) => {
-  await page.goto('/legacy/editor.html');
+  await page.goto('/editor.html');
   await expect(page.locator('#saveStatus')).not.toContainText('Starting');
   page.on('dialog', dialog => dialog.accept());
 });

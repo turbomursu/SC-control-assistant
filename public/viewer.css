@@ -25,6 +25,8 @@ h1 { font-size: 17px; margin: 0; letter-spacing: .02em; }
 .device-tab::before { content: ""; position: absolute; left: 9px; top: 50%; width: 7px; height: 7px; margin-top: -3.5px; border-radius: 50%; background: #3a4552; }
 .device-tab.connected::before { background: var(--ok); box-shadow: 0 0 6px var(--ok); }
 .header-tools { margin-left: auto; display: flex; align-items: center; gap: 14px; font-size: 13px; }
+.editor-link { background: #222b36; border: 1px solid var(--line); border-radius: 6px; padding: 5px 11px; color: var(--text); text-decoration: none; white-space: nowrap; }
+.editor-link:hover { border-color: var(--accent); }
 .menu { position: relative; }
 .menu summary { cursor: pointer; color: var(--muted); }
 .menu > div { position: absolute; right: 0; top: 24px; z-index: 5; display: grid; gap: 6px; min-width: 200px; padding: 10px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
@@ -68,12 +70,6 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(340px, 440px)
 .badge.ok { color: var(--ok); border-color: #2b6b52; }
 .badge.warn { color: var(--warn); border-color: #6d5526; }
 .hint { color: var(--muted); font-size: 12.5px; margin: 6px 0; }
-.resort { margin: 6px 0 10px; border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; }
-.resort summary { cursor: pointer; color: var(--muted); font-size: 13px; }
-.resort[open] summary { color: var(--text); margin-bottom: 6px; }
-.resort-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.resort-select { max-width: 100%; padding: 3px 6px; }
-.resort-command { color: var(--accent); user-select: all; }
 .empty { color: var(--muted); }
 details > summary { cursor: pointer; }
 

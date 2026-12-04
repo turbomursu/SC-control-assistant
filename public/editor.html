@@ -3,14 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>SC Control Assistant</title>
-  <link rel="stylesheet" href="/legacy/style.css">
+  <title>Bindings editor · SC Control Assistant</title>
+  <link rel="stylesheet" href="/editor.css">
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
-  <script type="module" src="/legacy/app.js"></script>
+  <script type="module" src="/editor.js"></script>
 </head>
 <body>
   <header class="topbar">
-    <div class="brand"><span class="brand-mark">SC</span><div><h1>Control Assistant</h1><span class="eyebrow">LIVE / LOCAL BINDING WORKBENCH</span></div></div>
+    <div class="brand"><span class="brand-mark">SC</span><div><h1>Bindings editor</h1><span class="eyebrow">SC CONTROL ASSISTANT · EDITS A LOCAL PROJECT, NEVER THE GAME</span></div></div>
     <div class="toolbar">
       <a id="controlInspectorLink" class="button" href="/legacy/controls.html">Control inspector</a>
       <button id="loadLive">Read LIVE profile</button>
@@ -83,7 +83,7 @@
     </form>
   </dialog>
 
-  <dialog id="slotsDialog"><div class="panel-heading"><h2>Controller slots</h2><button data-close>Close</button></div><p class="hint">These are XML slot identities, not Windows enumeration order. Duplicate product GUIDs are separate logical interfaces. A photo association below is only a local note; it never rewrites Product GUIDs or remaps XML.</p><div id="slotList"></div></dialog>
+  <dialog id="slotsDialog"><div class="panel-heading"><h2>Controller slots</h2><button data-close>Close</button></div><p class="hint">These are XML slot identities, not Windows enumeration order. Duplicate product GUIDs are separate logical interfaces. A photo association below is only a local note; it never rewrites Product GUIDs or remaps XML.</p><p class="hint">Resort works like the game console command <code>pp_resortdevices joystick A B</code>: the two slots trade their bindings, per-device unbinds and axis settings, while each device keeps its slot. It changes this project only; export a layout XML to use it in game.</p><p id="resortHistory" class="hint"></p><div id="slotList"></div></dialog>
   <dialog id="settingsDialog"><form id="settingsForm"><div class="panel-heading"><h2>Existing axis settings</h2><button type="button" data-close>Cancel</button></div><p class="hint">These exact settings were imported, not inferred from action names. Device-level deadzones may affect all matching interfaces. Unknown attributes and elements are retained.</p><div id="settingFields"></div><details><summary>All original option nodes</summary><pre id="settingsXml"></pre></details><div class="dialog-actions"><button type="submit" class="primary">Save settings</button></div></form></dialog>
   <dialog id="exportDialog"><form id="exportForm"><h2>Export a new LIVE layout</h2><label>Layout name<input id="layoutName" required maxlength="80" value="my-controls"></label><p class="hint">A new uniquely named file is saved in this app's data\exports folder. The saved-profile wrapper is converted to an ActionMaps layout. Imported settings and unrelated XML are preserved.</p><p class="warning">In-game acceptance is not yet verified. Import this XML from Star Citizen LIVE's Advanced Controls Customization after backing up your game settings. Select and check the device assignments in-game.</p><div class="dialog-actions"><button type="button" data-close>Cancel</button><button type="submit" class="primary">Save new XML</button></div></form></dialog>
   <dialog id="addActionDialog"><form id="addActionForm"><h2>Add an action from LIVE</h2><p class="hint">Only identifiers from your installed LIVE version are safe. There is no bundled default-action catalog. Missing defaults are not shown as unbound.</p><label>Actionmap identifier<input id="newMap" placeholder="spaceship_movement" required></label><label>Action identifier<input id="newAction" placeholder="v_yaw" required></label><div class="dialog-actions"><button type="button" data-close>Cancel</button><button type="submit" class="primary">Add action</button></div></form></dialog>
