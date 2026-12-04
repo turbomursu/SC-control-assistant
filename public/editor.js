@@ -976,6 +976,8 @@ async function init() {
   const saved = await api('/api/workspace');
   revision = saved.revision;
   $('#exportLocation').textContent = `Export folder: ${saved.exportDir}`;
+  // A file imported while the page was still starting wins; restoring the saved project now would silently replace it.
+  if (layout) return;
   if (saved.workspace) {
     const upgraded = restoreSnapshot(saved.workspace);
     updateKnownInputs(); render();
