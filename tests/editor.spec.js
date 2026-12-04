@@ -559,6 +559,8 @@ test('FPS restricts inputs to keyboard/mouse, supports graphical assignment and 
 test('controller pictures show bound actions per anchor, follow situation filters and live edits', async ({ page }) => {
   await page.evaluate(() => localStorage.removeItem('sc-show-bound'));
   await page.reload();
+  // The file input exists before the editor module (which awaits its device profiles) attaches its listeners.
+  await expect(page.locator('#saveStatus')).not.toContainText('Starting');
   await page.locator('#importXml').setInputFiles({ name: 'situations.xml', mimeType: 'application/xml', buffer: Buffer.from(situationsFixture) });
   await expect(page.locator('#sourceName')).toHaveText('situations.xml');
   await expect(page.locator('#showBound')).toBeChecked();
