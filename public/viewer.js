@@ -3,7 +3,8 @@ import { devices, initialAnchors } from './devices.js';
 import { slotIdentities } from './controls-model.js';
 import {
   hatAxis, hatDirections, padKey, physicalKey, parsePhysicalKey, identityFromKey, physicalName,
-  resolveControl, groupBound, groupOrder, mapLabel, bindingTags, boundTo, comparedInput, compareRows
+  resolveControl, groupBound, groupOrder, mapLabel, bindingTags, boundTo, comparedInput, compareRows,
+  deviceForInput, searchActions
 } from './viewer-model.js';
 
 const $ = selector => document.querySelector(selector);
@@ -358,6 +359,7 @@ function sample() {
 }
 
 function show(key, fromPress = false) {
+  if (query) clearSearch();
   current = key;
   recent = [key, ...recent.filter(item => item !== key)].slice(0, 8);
   const { pad } = parsePhysicalKey(key);
@@ -378,6 +380,103 @@ function calibratedAnchor(key, input = layout && resolveControl({ layout, slots,
   return input ? anchors.find(anchor => anchor.input === input && (!device || anchor.device === device)) || null : null;
 }
 
+// ---------- Action search ----------
+// Read-only: finds actions in the shown profile and lights up where their inputs sit on the photos.
+let query = '';
+let focusInput = null;
+let searchCache = null;
+let locationCache = null;
+function searchResults() {
+  if (!layout || !query) return { total: 0, items: [] };
+  if (searchCache?.layout !== layout || searchCache.query !== query) searchCache = { layout, query, result: searchActions(layout.actions(), query) };
+  return searchCache.result;
+}
+// SC input -> places on the photos: the user's markers (resolved to their current input), then old-editor calibrations.
+function inputLocations() {
+  const c = locationCache;
+  if (c && c.layout === layout && c.prefs === prefs && c.slots === slots && c.anchors === anchors) return c.map;
+  const map = new Map();
+  const add = (input, location) => { if (!map.has(input)) map.set(input, []); map.get(input).push(location); };
+  if (layout) for (const [key, marker] of Object.entries(prefs.markers)) {
+    if (!devices.some(device => device.id === marker.device)) continue;
+    const { input } = resolveControl({ layout, slots, key, prefs });
+    if (input) add(input, { key, device: marker.device, view: marker.view, x: marker.x, y: marker.y, name: spotName(marker.spot) || physicalName(parsePhysicalKey(key).physical) });
+  }
+  for (const anchor of anchors) {
+    if (map.get(anchor.input)?.some(location => location.device === anchor.device)) continue;
+    add(anchor.input, { key: null, device: anchor.device, view: anchor.view, x: anchor.x, y: anchor.y, name: anchor.name, calibrated: true });
+  }
+  locationCache = { layout, prefs, slots, anchors, map };
+  return map;
+}
+const locationsOf = parts => parts.flatMap(part => inputLocations().get(part) || []);
+// Every place a shown result's bindings appear, with the input and action that put it there.
+function foundLocations() {
+  const found = [];
+  for (const { action, binds } of searchResults().items) {
+    for (const bind of binds) for (const location of locationsOf(bind.parts)) found.push({ ...location, input: bind.input, action });
+  }
+  return found;
+}
+function focusBind(bind) {
+  focusInput = bind.input;
+  const location = locationsOf(bind.parts)[0];
+  const device = location?.device || deviceForInput(slots, bind.parts[0]).device?.id;
+  if (device) { selectedDevice = device; selectedView = location?.view || 0; }
+  if (!location) toast(`${bind.input} is not on a photo yet. Press that control once and mark it.`);
+  render();
+}
+function setQuery(value) {
+  query = value.trim();
+  focusInput = null;
+  if (query && placing) stopPlacing();
+  render();
+}
+function clearSearch() {
+  query = ''; focusInput = null;
+  $('#actionSearch').value = '';
+}
+$('#actionSearch').addEventListener('input', event => setQuery(event.target.value));
+$('#actionSearch').addEventListener('keydown', event => {
+  if (event.key === 'Escape') { clearSearch(); render(); event.target.blur(); }
+  if (event.key === 'Enter') {
+    const bind = searchResults().items.flatMap(item => item.binds).find(item => locationsOf(item.parts).length) || searchResults().items[0]?.binds[0];
+    if (bind) focusBind(bind);
+  }
+});
+window.addEventListener('keydown', event => {
+  if (event.key !== '/' || event.ctrlKey || event.altKey || event.metaKey) return;
+  if (event.target.closest?.('input, select, textarea, [contenteditable]')) return;
+  event.preventDefault();
+  $('#actionSearch').focus();
+});
+
+function renderSearch(panel) {
+  const { total, items } = searchResults();
+  panel.append(el('p', 'eyebrow', 'Action search'),
+    el('h2', '', total ? `${total} ${total === 1 ? 'action matches' : 'actions match'} “${query}”` : `No action matches “${query}”`));
+  if (!total) { panel.append(el('p', 'muted', 'Searches action names, action maps and bound inputs (for example "landing gear", "spaceship_targeting" or "js2_button5").')); return; }
+  if (total > items.length) panel.append(el('p', 'hint', `Showing the first ${items.length}. Add words to narrow the search.`));
+  const ul = el('ul', 'results');
+  for (const { action, binds } of items) {
+    const li = el('li');
+    li.append(el('span', 'action-name', label(action.name)), el('span', 'action-meta', mapLabel(action.map)));
+    li.title = `${action.map} / ${action.name}`;
+    if (!binds.length) li.append(el('span', 'result-unbound', 'Not explicitly bound in this profile'));
+    for (const bind of binds) {
+      const located = locationsOf(bind.parts).length > 0;
+      const node = button('', () => focusBind(bind), `result-bind${located ? ' located' : ''}${bind.input === focusInput ? ' focus' : ''}`);
+      node.dataset.input = bind.input;
+      node.append(el('span', 'result-device', deviceForInput(slots, bind.parts[0]).name), el('code', '', bind.input));
+      for (const tag of bindingTags(bind)) node.append(el('span', 'tag', tag));
+      node.title = located ? 'Show it on the photo' : 'Not on a photo yet: press the control once and mark it';
+      li.append(node);
+    }
+    ul.append(li);
+  }
+  panel.append(ul, el('p', 'hint', 'Only explicit bindings in the shown profile are listed. Press a control or clear the search to go back.'));
+}
+
 // ---------- Rendering ----------
 function render() { renderDevices(); renderStage(); renderPanel(); renderRecent(); renderStatus(); }
 
@@ -394,11 +493,14 @@ function interfaceLabel(key) {
 }
 function renderDevices() {
   const usb = connectedUsb();
+  const found = query ? foundLocations() : [];
   $('#devices').replaceChildren(...devices.map(device => {
     const node = button(device.name, () => { selectedDevice = device.id; selectedView = 0; renderDevices(); renderStage(); }, 'device-tab');
     node.setAttribute('aria-pressed', String(device.id === selectedDevice));
     node.dataset.device = device.id;
     if (usb.has(device.usb)) { node.classList.add('connected'); node.title = 'Seen by the browser in this session'; }
+    const hits = found.filter(location => location.device === device.id).length;
+    if (hits) node.append(el('span', 'hit-count', String(hits)));
     return node;
   }));
 }
@@ -420,21 +522,33 @@ function renderStage() {
   $('#photo').classList.toggle('placing', Boolean(placing));
   $('#placeHint').hidden = !placing;
   const markers = Object.entries(prefs.markers).filter(([, marker]) => marker.device === selectedDevice && marker.view === selectedView);
+  const found = query ? foundLocations().filter(location => location.device === selectedDevice && location.view === selectedView) : [];
+  const foundKeys = new Map(found.filter(location => location.key).map(location => [location.key, location]));
   $('#markers').replaceChildren(...markers.map(([key, marker]) => {
     const { physical, pad } = parsePhysicalKey(key);
-    const node = button('', () => show(key), `marker${key === current ? ' current' : ''}`);
+    const hit = foundKeys.get(key);
+    const node = button('', () => show(key), `marker${key === current && !query ? ' current' : ''}${hit ? ' found' : ''}${hit?.input === focusInput && hit ? ' focus' : ''}`);
     node.style.left = `${marker.x}%`; node.style.top = `${marker.y}%`;
     node.dataset.key = key;
     const name = spotName(marker.spot);
     node.title = `${deviceName(identityFromKey(pad))} · ${name ? `${name} · ` : ''}${physicalName(physical)}`;
     node.setAttribute('aria-label', node.title);
-    if (key === current && layout) {
+    if (hit && hit.input === focusInput) node.append(el('span', 'marker-tag', `${label(hit.action.name)} · ${hit.input}`));
+    else if (key === current && layout && !query) {
       const count = resolveControl({ layout, slots, key, prefs }).bound.length;
       node.append(el('span', 'marker-tag', `${name ? `${name} · ` : ''}${physicalName(physical)} · ${count} action${count === 1 ? '' : 's'}`));
     }
     return node;
   }));
-  if (current && layout && !prefs.markers[current]) {
+  for (const hit of found.filter(location => location.calibrated)) {
+    const node = el('span', `marker found calibrated${hit.input === focusInput ? ' focus' : ''}`);
+    node.style.left = `${hit.x}%`; node.style.top = `${hit.y}%`;
+    node.dataset.input = hit.input;
+    node.title = `${hit.name} · ${hit.input} (calibrated in the old editor)`;
+    if (hit.input === focusInput) node.append(el('span', 'marker-tag', `${label(hit.action.name)} · ${hit.input}`));
+    $('#markers').append(node);
+  }
+  if (current && layout && !query && !prefs.markers[current]) {
     const result = resolveControl({ layout, slots, key: current, prefs });
     const anchor = calibratedAnchor(current, result.input);
     if (anchor && anchor.device === selectedDevice && anchor.view === selectedView) {
@@ -459,7 +573,7 @@ function located(key) {
 }
 // The pressed control has no place on the photo yet and belongs to (or may belong to) the shown controller.
 function needsSpot() {
-  if (!current || placing || located(current)) return false;
+  if (!current || placing || query || located(current)) return false;
   const device = identityFromKey(parsePhysicalKey(current).pad).device;
   return !device || device.id === selectedDevice;
 }
@@ -506,6 +620,7 @@ function renderPanel() {
   const panel = $('#panel');
   panel.replaceChildren();
   if (loadError) { panel.append(el('h2', '', 'Bindings unavailable'), el('p', 'error', loadError)); return; }
+  if (query && layout) { renderSearch(panel); return; }
   if (!current) {
     panel.append(el('p', 'eyebrow', 'Ready'), el('h2', '', 'Press a button or move an axis'),
       el('p', 'muted', 'Any button, hat or axis on your controllers. Its bound actions appear here, grouped by situation.'));

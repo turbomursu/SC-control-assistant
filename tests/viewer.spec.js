@@ -395,3 +395,50 @@ test('the bindings editor resorts two jsN slots like pp_resortdevices, with undo
   expect(back.xml).toContain(`<options type="joystick" instance="1" Product="${orion}"><flight_move_roll invert="1"/></options>`);
   expect(back.resorts ?? []).toEqual([]);
 });
+
+test('action search lists bindings with their controller and lights them up on the photos', async ({ page, request }) => {
+  const { revision } = await (await request.get('/api/workspace')).json();
+  const anchors = [{ id: 'old-lever', device: 'orion-throttle', view: 0, name: 'Left lever', x: 30, y: 60, kind: 'axis', input: 'js2_slider1', evidence: 'test' }];
+  expect((await request.put('/api/workspace', { data: { revision, workspace: { version: 1, xml: fixture, anchors, source: 'viewer-test.xml' } } })).ok()).toBe(true);
+  const key = '4098:bea8|b32|a10|#0|button|13';
+  expect((await request.put('/api/viewer-preferences', { data: { version: 1, source: 'workspace', pads: {}, inputs: {}, markers: { [key]: { device: 'orion', view: 0, x: 40, y: 40 } } } })).ok()).toBe(true);
+  await page.reload();
+  await expect(page.locator('#sourceInfo')).toContainText('Editor project');
+  await page.locator('[data-device=icp]').click();
+
+  await page.keyboard.press('/');
+  await expect(page.locator('#actionSearch')).toBeFocused();
+  await page.keyboard.type('quantum');
+  await expect(page.locator('#panel h2')).toHaveText('1 action matches “quantum”');
+  await expect(page.locator('.result-bind')).toHaveText(/Orion 2 \/ F-16\s*js1_button14/);
+  await expect(page.locator('.result-bind')).toHaveClass(/located/);
+  await expect(page.locator('[data-device=orion] .hit-count')).toHaveText('1');
+  await expect(page.locator('[data-device=orion-throttle] .hit-count')).toHaveCount(0);
+  await page.keyboard.press('Enter');
+  await expect(page.locator('[data-device=orion]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator(`.marker.found.focus[data-key="${key}"] .marker-tag`)).toHaveText('Toggle Qdrive Engagement · js1_button14');
+
+  // Old-editor calibrations count as places on the photo too.
+  await page.locator('#actionSearch').fill('throttle abs');
+  await expect(page.locator('.result-bind')).toHaveText(/Orion 2 Throttle \/ StrikeAce EX II\s*js2_slider1/);
+  await page.locator('.result-bind').click();
+  await expect(page.locator('[data-device=orion-throttle]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.marker.found.calibrated.focus .marker-tag')).toHaveText('Throttle Abs · js2_slider1');
+
+  // Inputs with no place on a photo or no known controller are still listed.
+  await page.locator('#actionSearch').fill('mining');
+  await expect(page.locator('.result-bind')).toHaveText(/js13 \(no device identity\)\s*js13_button5/);
+  await expect(page.locator('.result-bind')).not.toHaveClass(/located/);
+  await page.locator('#actionSearch').fill('attack');
+  await expect(page.locator('.result-bind')).toHaveCount(1);
+  await page.locator('#actionSearch').fill('zzz nothing');
+  await expect(page.locator('#panel h2')).toHaveText('No action matches “zzz nothing”');
+
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#actionSearch')).toHaveValue('');
+  await expect(page.locator('#panel h2')).toHaveText('Press a button or move an axis');
+  await page.locator('#actionSearch').fill('quantum');
+  await press(page, 0, 19);
+  await expect(page.locator('#actionSearch')).toHaveValue('');
+  await expect(page.locator('.marker.found')).toHaveCount(0);
+});

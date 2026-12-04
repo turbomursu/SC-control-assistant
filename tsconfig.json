@@ -1,0 +1,27 @@
+{
+  // Type-checks the plain-JS model modules (no build step; nothing is emitted). Run: npm run typecheck
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "strict": false,
+    "noImplicitAny": false,
+    "strictNullChecks": false,
+    "target": "es2023",
+    "lib": ["es2023", "dom", "dom.iterable"],
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "resolveJsonModule": true,
+    "types": ["node"],
+    "skipLibCheck": true
+  },
+  "files": [
+    "public/actionmaps.js",
+    "public/model.js",
+    "public/devices.js",
+    "public/situations.js",
+    "public/viewer-model.js",
+    "public/controls-model.js",
+    "tools/mfd-charts/model.mjs"
+  ]
+}

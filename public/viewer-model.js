@@ -160,3 +160,51 @@ export function bindingTags(entry) {
   if (entry.combo) tags.push(entry.input.replace(/^js\d+_/, '').replace(/\+/g, ' + '));
   return tags;
 }
+
+// ---------- Action search ----------
+const otherDevices = { kb: 'Keyboard', mo: 'Mouse', gp: 'Gamepad' };
+// Which physical device an SC input belongs to: a joystick slot's options Product GUID names the USB product.
+/** @param {{ id: string, products: string[] }[]} slots @param {string} input @returns {{ device: object | null, name: string }} */
+export function deviceForInput(slots, input) {
+  const parsed = parseInput(input || '');
+  if (!parsed) return { device: null, name: 'Unknown input' };
+  const kind = parsed.device.replace(/\d+$/, '');
+  if (kind !== 'js') return { device: null, name: otherDevices[kind] || parsed.device };
+  const products = slots.find(slot => slot.id === parsed.device)?.products || [];
+  for (const product of products) {
+    const guid = /\{([0-9A-F]{4})([0-9A-F]{4})-/i.exec(product);
+    const device = guid && devices.find(item => item.usb === `${guid[2]}:${guid[1]}`.toLowerCase());
+    if (device) return { device, name: device.name };
+  }
+  const named = products.map(product => product.replace(/\s*\{.*$/, '').trim()).find(Boolean);
+  return { device: null, name: named || (products.length ? 'Unnamed device' : `${parsed.device} (no device identity)`) };
+}
+
+// Single inputs a binding uses: a combo (js1_button5+button6) is listed under each of its inputs.
+/** @param {string} input @returns {string[]} */
+export function inputParts(input) {
+  const parsed = parseInput(input || '');
+  if (!parsed || parsed.blank) return [];
+  return parsed.control.split('+').filter(Boolean).map(part => `${parsed.device}_${part}`);
+}
+
+// Actions whose name, action map or bound input contains every word of the query (case-insensitive), with their
+// explicit nonblank bindings. Bound actions come first. `actions` is Layout.actions() or readActions() output.
+/** @typedef {{ input: string, parts: string[], combo: boolean, activationMode: string, multiTap: string }} SearchBind */
+/** @template {import('./actionmaps.js').Action} A @param {Iterable<A>} actions @param {string} query @param {number} [limit]
+ *  @returns {{ total: number, items: { action: A, binds: SearchBind[] }[] }} */
+export function searchActions(actions, query, limit = 60) {
+  const words = String(query).toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return { total: 0, items: [] };
+  const items = [];
+  for (const action of actions) {
+    const binds = action.binds.filter(binding => inputParts(binding.input).length).map(binding => {
+      const parts = inputParts(binding.input);
+      return { input: binding.input, parts, combo: parts.length > 1, activationMode: binding.attrs?.activationMode || '', multiTap: binding.attrs?.multiTap || '' };
+    });
+    const text = [action.name, action.name.replace(/_/g, ' '), action.map, action.map.replace(/_/g, ' '), ...binds.flatMap(binding => [binding.input, ...binding.parts])].join(' ').toLowerCase();
+    if (words.every(word => text.includes(word))) items.push({ action, binds });
+  }
+  items.sort((a, b) => Number(b.binds.length > 0) - Number(a.binds.length > 0) || a.action.name.localeCompare(b.action.name) || a.action.map.localeCompare(b.action.map));
+  return { total: items.length, items: items.slice(0, limit) };
+}

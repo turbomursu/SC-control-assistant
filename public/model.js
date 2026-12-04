@@ -165,7 +165,7 @@ export class Layout {
     let beforeRoot = true;
     for (const node of this.doc.childNodes) {
       if (node === this.doc.documentElement) { beforeRoot = false; continue; }
-      if (![Node.COMMENT_NODE, Node.PROCESSING_INSTRUCTION_NODE].includes(node.nodeType)) continue;
+      if (node.nodeType !== Node.COMMENT_NODE && node.nodeType !== Node.PROCESSING_INSTRUCTION_NODE) continue;
       if (beforeRoot) doc.insertBefore(doc.importNode(node, true), root);
       else doc.appendChild(doc.importNode(node, true));
     }

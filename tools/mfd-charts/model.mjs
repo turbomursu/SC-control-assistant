@@ -18,8 +18,11 @@ export function parseSlots(log) {
   for (const m of log.matchAll(/Connected joystick(\d+): (.+?)\s+\{([0-9A-F-]+)\}/g)) names[+m[1]] = m[2].trim();
   const dumps = [...log.matchAll(/<([^>]+)> [^\r\n]*\tjoystick(\d+) \((\d+)\)\t[^\r\n]*/g)];
   const lastTs = dumps.length ? dumps[dumps.length - 1][1].slice(0, 19) : null;
+  // One dump is written within a few milliseconds but can cross a whole second, so group by time, not by text.
+  const lastMs = dumps.length ? Date.parse(dumps[dumps.length - 1][1]) : NaN;
+  const latest = dumps.filter(d => Number.isNaN(lastMs) ? d[1].slice(0, 19) === lastTs : lastMs - Date.parse(d[1]) <= 1000);
   const slotOf = Object.fromEntries(Object.keys(names).map(k => [k, +k]));
-  for (const d of dumps.filter(d => d[1].slice(0, 19) === lastTs)) if (d[2] in slotOf) slotOf[d[2]] = +d[3];
+  for (const d of latest) if (d[2] in slotOf) slotOf[d[2]] = +d[3];
   const slots = {};
   for (const k of Object.keys(names)) slots['js' + (slotOf[k] + 1)] = names[k];
   return { slots, logStart: (/Log started on ([^\r\n]+)/.exec(log) || [])[1]?.trim() || null, resortedAt: lastTs };
@@ -51,6 +54,7 @@ export function deviceBindings(slot, bound, controls = {}) {
     }));
 }
 
+/** @type {[RegExp, string][]} Action-map pattern and chart colour; the first match wins. */
 const THEMES = [
   [/movement|quantum|docking/, '#4f9cff'], [/weapons|missiles/, '#ff5a5a'], [/targeting|radar|hailing/, '#ffa330'],
   [/defensive/, '#2fd3bf'], [/power/, '#c77dff'], [/mfd|hud/, '#7f8cff'], [/view/, '#c9a27e'], [/salvage/, '#9ccc65'],
@@ -228,7 +232,7 @@ export function buildDevicePage({ heading, slot, device, bound, views, anchors =
   looseNote = 'no calibrated spot' }) {
   const groups = slot ? Object.keys(bound).filter(k => k.startsWith(slot + '_')).map(k => {
     const t = k.slice(slot.length + 1), a = anchors[t];
-    return { t, name: a?.name || names[t] || '', a: a && views[a.view] ? a : null, items: bound[k].map(x => { const c = caption(x.action);
+    return { t, name: a?.name || names[t] || '', a: a && views[a.view] ? a : null, at: /** @type {number[]} */ (null), items: bound[k].map(x => { const c = caption(x.action);
       return { text: c.text, extra: [c.hold ? 'HOLD' : '', ...x.tags].filter(Boolean).join(', '), colour: x.colour }; }) };
   }) : [];
   const placed = groups.filter(g => g.a), loose = groups.filter(g => !g.a).sort((a, b) => a.t.localeCompare(b.t, 'en', { numeric: true }));

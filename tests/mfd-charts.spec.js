@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
+import fs from 'node:fs';
 import { parseSlots, parseBindings, parseMarkers, layoutButtons, buildPage, osbPositions, deviceBindings, ICP_CONTROLS, buildIcpPage,
-  deviceMarkers, markerCrops, buildDevicePage } from '../tools/mfd-charts/model.mjs';
+  deviceMarkers, markerCrops, buildDevicePage, PICTURE_CHARTS, ICP, slotFor } from '../tools/mfd-charts/model.mjs';
 
 const am = maps => `<ActionMaps>${maps}</ActionMaps>`;
 
@@ -131,4 +132,29 @@ test('right-edge labels put the colour dot after the text', () => {
   const html = buildPage({ title: 'MFD', slot: 'js3', bound, markers: [{ token: 'button1', spot: 'Left 1' }, { token: 'button31', spot: 'Right 1' }] });
   expect(html).toContain('<b style="background:#111"></b>STARMAP');
   expect(html).toContain('STARMAP<b style="background:#222"></b>');
+});
+
+test('slots from real Game.log line shapes: startup enumeration, and the latest dump even across a second boundary', () => {
+  const read = name => fs.readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8');
+  const current = parseSlots(read('game-log-current.log'));
+  expect(current).toEqual({
+    slots: {
+      js1: 'WINWING Orion Joystick Base 2 + JGRIP-F16',
+      js2: 'WINWING Orion Throttle Base II + F15EX HANDLE L + F15EX HANDLE R',
+      js3: 'WINWING MFD1-R', js4: 'WINWING ICP', js5: 'WINWING MFD1-L'
+    },
+    logStart: 'Thu Dec  3 20:57:22 2026', resortedAt: null
+  });
+  expect(Object.fromEntries(PICTURE_CHARTS.map(chart => [chart.dev, slotFor(current.slots, chart.match)]))).toEqual({ orion: 'js1', 'orion-throttle': 'js2' });
+  expect(slotFor(current.slots, ICP.match)).toBe('js4');
+
+  const resort = read('game-log-resort.log');
+  expect(parseSlots(resort)).toEqual({
+    slots: { js1: 'WINWING Orion Joystick Base 2 + JGRIP-F16', js5: 'TWCS Throttle', js3: 'WINWING MFD1-R', js4: 'WINWING ICP', js2: 'WINWING MFD1-L' },
+    logStart: 'Sat Nov 14 17:46:43 2026', resortedAt: '2026-11-14T18:30:54'
+  });
+  // Only the first (real, unchanged) dump: enumeration order stands.
+  const first = resort.split('\n').filter(line => !line.startsWith('<2026-11-14T18:3')).join('\n');
+  expect(parseSlots(first).slots).toMatchObject({ js2: 'TWCS Throttle', js5: 'WINWING MFD1-L' });
+  expect(parseSlots(resort.replace(/\n/g, '\r\n'))).toEqual(parseSlots(resort));
 });

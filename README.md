@@ -64,6 +64,25 @@ modifier combos are tagged. Recent presses are chips in the footer.
 
 Viewer choices are stored in `data\viewer-preferences.json`; it never edits XML.
 
+### Finding an action
+
+Type in **Find action or input** in the header (or press **/**). Every word must
+appear in the action name, its action map or a bound input, so `landing`,
+`quantum spool`, `spaceship targeting` and `js2_button12` all work; a combo is
+also found by each of its inputs. Bound actions are listed first.
+
+- Each result lists the action's explicit bindings with the controller they are on,
+  traced through the slot's product GUID in the XML (e.g. *Orion 2 Throttle /
+  StrikeAce EX II · js2_slider1*). Keyboard, mouse and gamepad inputs are named as
+  such; slots without a device identity say so.
+- Every found binding that has a place on a photo (a control you marked, or an
+  old-editor calibration) lights up green, and the controller tabs show how many.
+  Click a binding (or press **Enter** for the first one) to jump to its controller
+  and view; it pulses and is labelled with the action.
+- A binding that isn't on a photo yet is dashed: press that control once and mark it.
+- Pressing any control, **Esc** or clearing the box returns to the normal view.
+  Search is read-only, like the rest of the main window.
+
 ### Comparing layouts
 
 **Compare with A / B** (header) puts up to two other layouts beside the bindings
@@ -451,8 +470,21 @@ fresh in-game export is preferable when configuring recently added actions.
 ## Development checks
 
 `npm install` then `npm test` runs model and actual browser interaction tests in
-installed Microsoft Edge. Tests start an isolated server on port 4174 and write
+installed Microsoft Edge. Without Edge, run `npx playwright install chromium` once and
+set `SC_TEST_BROWSER=chromium` (PowerShell: `$env:SC_TEST_BROWSER='chromium'; npm test`).
+Tests start an isolated server on port 4174 and write
 only to `test-results\workspace`. The real LIVE round-trip test is skipped if
 the two local input XML files are absent. All other tests use synthetic fixtures;
 controller-viewer tests use mocked browser gamepads, not real hardware.
+`tests\fixtures` holds cut-down `Game.log` files with only the controller lines
+(see its README).
+
+`npm run typecheck` type-checks the shared model modules (`public\actionmaps.js`,
+`model.js`, `devices.js`, `situations.js`, `viewer-model.js`, `controls-model.js`
+and `tools\mfd-charts\model.mjs`) with TypeScript in JavaScript mode, using
+`tsconfig.json`. Nothing is compiled; the app still runs the files as they are.
+
+`.github\workflows\ci.yml` runs `npm ci`, the typecheck and the tests on a
+Windows runner (which has Edge) for every push and pull request, once the
+repository is pushed to GitHub.
 Runtime itself has no npm dependencies.

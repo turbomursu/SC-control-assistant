@@ -7,7 +7,7 @@
 // Anchor IDs are stored in the profiles and must never be reused or renumbered: saved projects and photo markers
 // refer to them. Retired devices and anchors are listed in index.json so older projects can be upgraded.
 
-const load = name => import(new URL(`./devices/${name}.json`, import.meta.url), { with: { type: 'json' } }).then(module => module.default);
+const load = name => import(new URL(`./devices/${name}.json`, import.meta.url).href, { with: { type: 'json' } }).then(module => module.default);
 const index = await load('index');
 const profiles = await Promise.all(index.devices.map(load));
 

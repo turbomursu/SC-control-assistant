@@ -1,0 +1,9 @@
+<2026-12-03T20:57:22.640Z> Log started on Thu Dec  3 20:57:22 2026
+<2026-12-03T20:57:22.641Z> Executable: StarCitizen.exe
+<2026-12-03T20:57:29.300Z> [Notice] <Example> Unrelated line with <angle brackets> and a	tab [Team_Test]
+<2026-12-03T20:57:29.479Z> - Connected joystick0: WINWING Orion Joystick Base 2 + JGRIP-F16  {BEA84098-0000-0000-0000-504944564944}
+<2026-12-03T20:57:29.631Z> - Connected joystick1: WINWING Orion Throttle Base II + F15EX HANDLE L + F15EX HANDLE R  {BD644098-0000-0000-0000-504944564944}
+<2026-12-03T20:57:29.783Z> - Connected joystick2: WINWING MFD1-R  {BEE24098-0000-0000-0000-504944564944}
+<2026-12-03T20:57:29.927Z> - Connected joystick3: WINWING ICP  {BF064098-0000-0000-0000-504944564944}
+<2026-12-03T20:57:30.083Z> - Connected joystick4: WINWING MFD1-L  {BEE14098-0000-0000-0000-504944564944}
+<2026-12-03T20:58:01.000Z> [Notice] <Example> Another unrelated line [Team_Test]

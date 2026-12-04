@@ -9,7 +9,8 @@ export default defineConfig({
   reporter: 'list',
   use: {
     baseURL: 'http://127.0.0.1:4174',
-    channel: 'msedge',
+    // Installed Microsoft Edge by default; SC_TEST_BROWSER=chromium uses Playwright's own Chromium (npx playwright install chromium).
+    channel: process.env.SC_TEST_BROWSER === 'chromium' ? undefined : 'msedge',
     viewport: { width: 1500, height: 1050 },
     screenshot: 'only-on-failure',
     trace: 'retain-on-failure'

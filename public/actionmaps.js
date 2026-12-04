@@ -13,7 +13,14 @@ const decode = value => value.replace(/&(#x[0-9a-f]+|#\d+|\w+);/gi, (whole, name
 const TOKEN = /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>|<(\/?)([A-Za-z_][\w.:-]*)((?:\s+[^\s=/>"'<]+\s*=\s*(?:"[^"<]*"|'[^'<]*'))*)\s*(\/?)>|</g;
 const ATTR = /([^\s=/>"'<]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
 
+/** @typedef {{ tag: string, attrs: Record<string, string>, children: XmlElement[] }} XmlElement */
+/** @typedef {{ index: number, input: string, attrs: Record<string, string> }} Binding */
+/** @typedef {{ id: string, map: string, name: string, binds: Binding[] }} Action */
+/** @typedef {{ device: string, control: string, blank: boolean }} ParsedInput */
+/** @template {Action} [A=Action] @typedef {{ action: A, input: string, combo: boolean, activationMode: string, multiTap: string }} BindingEntry */
+
 // Minimal well-formed XML -> { tag, attrs, children } tree of elements (text is ignored).
+/** @param {string} xml @returns {XmlElement} */
 export function parseXml(xml) {
   if (typeof xml !== 'string' || /<!DOCTYPE|<!ENTITY/i.test(xml)) throw new Error('XML must not contain a DTD or entity declarations.');
   const top = { tag: '', attrs: {}, children: [] };
@@ -54,6 +61,7 @@ export function profileOf(root, childrenOf, tagOf) {
 }
 
 // Actions in the same shape as Layout.actions() (without DOM nodes): [{ id, map, name, binds: [{ index, input, attrs }] }].
+/** @param {string} xml @returns {Action[]} */
 export function readActions(xml) {
   const profile = profileOf(parseXml(xml), kids, node => node.tag);
   return kids(profile, 'actionmap').flatMap((map, mi) => kids(map, 'action').map((node, ai) => ({
@@ -63,6 +71,7 @@ export function readActions(xml) {
 }
 
 const inputPattern = /^(js[1-9]\d*|kb[1-9]\d*|mo[1-9]\d*|gp[1-9]\d*)_([a-z0-9_+ -]*)$/;
+/** @param {string} input @returns {ParsedInput | null} */
 export function parseInput(input) {
   const match = input.match(inputPattern);
   return match ? { device: match[1], control: match[2], blank: !match[2].trim() } : null;
@@ -71,6 +80,7 @@ export function parseInput(input) {
 // Explicit, nonblank rebinds only, keyed by single input (js1_button3). Blank per-device overrides are unbinds, and
 // defaults absent from the XML are not invented. A combo (js1_button3+button4) is listed under each of its inputs.
 // Entry: { action, input, combo, activationMode, multiTap }, where action is the given action object.
+/** @template {Action} A @param {Iterable<A>} actions @returns {Map<string, BindingEntry<A>[]>} */
 export function explicitBindings(actions) {
   const index = new Map();
   for (const action of actions) for (const binding of action.binds) {
