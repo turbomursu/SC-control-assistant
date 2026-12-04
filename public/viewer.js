@@ -65,7 +65,7 @@ async function loadBindings() {
   project = workspace;
   $('#source').querySelector('[value=workspace]').disabled = !workspace;
   overrides = workspace?.situationOverrides || {};
-  anchors = Array.isArray(workspace?.anchors) ? workspace.anchors.filter(anchor => anchor.input) : [];
+  anchors = Array.isArray(workspace?.anchors) ? workspace.anchors.filter(anchor => anchor.input && devices.some(device => device.id === anchor.device)) : [];
   try {
     if (prefs.source === 'workspace' && workspace) {
       layout = new Layout(workspace.xml);

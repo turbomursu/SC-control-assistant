@@ -281,7 +281,7 @@ test('axis drop calibrates before editing, rejects guessed button-as-axis, suppo
 });
 
 test('all five photo tabs load real images, and cross-origin writes/concurrent saves are rejected', async ({ page, request }) => {
-  for (const id of ['orion', 'twcs', 'mfd-l', 'mfd-r', 'icp']) {
+  for (const id of ['orion', 'orion-throttle', 'mfd-l', 'mfd-r', 'icp']) {
     await page.locator(`#deviceTabs [data-device="${id}"]`).click();
     await expect.poll(() => page.locator('#deviceImage').evaluate(img => img.complete && img.naturalWidth > 300)).toBe(true);
     await expect(page.locator('.anchor').first()).toBeVisible();
@@ -303,9 +303,12 @@ test('all five photo tabs load real images, and cross-origin writes/concurrent s
 test('shaker upgrade preserves saved work, removes only adapter anchor and connects left thumb hat', async ({ page, request }) => {
   const legacyAnchors = await page.evaluate(async () => {
     const { initialAnchors } = await import('/devices.js');
-    const anchors = initialAnchors().filter(anchor => anchor.device !== 'orion' || /^orion-\d+$/.test(anchor.id));
+    // A version-1 project: no shaker or Orion throttle spots yet, but a calibrated TWCS throttle.
+    const anchors = initialAnchors().filter(anchor => (anchor.device !== 'orion' || /^orion-\d+$/.test(anchor.id)) && anchor.device !== 'orion-throttle');
     Object.assign(anchors.find(anchor => anchor.id === 'orion-0'), { x: 75, name: 'My release', input: 'js1_button20', evidence: 'Saved calibration' });
     anchors.push({ id: 'orion-23', device: 'orion', view: 0, name: 'ZAXIS (not pictured)', x: 80, y: 65, kind: 'axis', input: 'js4_rotz', evidence: 'Old adapter calibration' });
+    anchors.push({ id: 'twcs-24', device: 'twcs', view: 0, name: 'Mini-stick up', x: 23, y: 23.5, kind: 'button', input: 'js2_button5', evidence: 'Old throttle calibration' },
+      { id: 'twcs-49', device: 'twcs', view: 1, name: 'Orange side button', x: 59, y: 49, kind: 'button', input: '', evidence: '' });
     return anchors;
   });
   const saved = await (await request.get('/api/workspace')).json();
@@ -314,6 +317,7 @@ test('shaker upgrade preserves saved work, removes only adapter anchor and conne
   expect(response.ok()).toBe(true);
   await page.reload();
   await expect(page.locator('#message')).toContainText('Orion updated to shaker-kit photos');
+  await expect(page.locator('#message')).toContainText('TWCS throttle replaced by the Orion 2 throttle / StrikeAce EX II (2 TWCS anchors removed)');
   await expect(page.locator('#deviceImage')).toHaveAttribute('src', '/assets/orion-shaker-2.jpg');
   await expect.poll(() => page.locator('#deviceImage').evaluate(img => img.complete && img.naturalWidth === 1600)).toBe(true);
   await expect(page.locator('[data-anchor="orion-23"]')).toHaveCount(0);
@@ -322,7 +326,11 @@ test('shaker upgrade preserves saved work, removes only adapter anchor and conne
   expect(upgraded.xml.replace(/\r/g, '')).toContain('input="js1_x"');
   expect(upgraded.slotNotes).toEqual(legacy.slotNotes);
   expect(upgraded.anchors.find(anchor => anchor.id === 'orion-0')).toEqual(legacyAnchors.find(anchor => anchor.id === 'orion-0'));
-  expect(upgraded.anchors.filter(anchor => anchor.device !== 'orion')).toEqual(legacyAnchors.filter(anchor => anchor.device !== 'orion'));
+  const unchanged = anchor => !['orion', 'orion-throttle', 'twcs'].includes(anchor.device);
+  expect(upgraded.anchors.filter(unchanged)).toEqual(legacyAnchors.filter(unchanged));
+  expect(upgraded.anchors.filter(anchor => anchor.device === 'twcs')).toEqual([]);
+  expect(upgraded.anchors.filter(anchor => anchor.device === 'orion-throttle').length).toBeGreaterThan(40);
+  expect(upgraded.orionTemplateVersion).toBe(3);
   const xmlPreserved = await page.evaluate(async ({ before, after }) => {
     const { Layout } = await import('/model.js');
     return new Layout(before).xml() === new Layout(after).xml();

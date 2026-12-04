@@ -206,7 +206,8 @@ export function buildPage({ title, slot, bound, markers, size = 768, note = '', 
 const AXIS_TOKENS = ['x', 'y', 'z', 'rotx', 'roty', 'rotz', 'slider1', 'slider2'];
 // Saved press-to-show markers of one device -> { token: { view, x, y (fractions of the picture), name } } for all input kinds.
 // Buttons use the same 4X32 conversion as parseMarkers (inferred); hats and axes are only taken from the first interface (#0).
-// The first marker of a token wins. Names come from the marker's anchor; position-only markers stay unnamed.
+// The last-saved marker of a token wins, so re-marking a control (e.g. after the device's USB ID or interface layout
+// changed) replaces older markers. Names come from the marker's anchor; position-only markers stay unnamed.
 export function deviceMarkers(prefs, anchors, dev) {
   const anchorName = Object.fromEntries(anchors.map(a => [a.id, a.name]));
   const out = {};
@@ -215,7 +216,7 @@ export function deviceMarkers(prefs, anchors, dev) {
     const [, b, , iface, kind, index, dir] = key.split('|');
     const t = kind === 'button' ? `button${(b === 'b32' ? 32 * +iface.slice(1) : 0) + +index + 1}`
       : iface !== '#0' ? null : kind === 'hat' ? `hat1_${dir}` : kind === 'axis' ? AXIS_TOKENS[+index] : null;
-    if (t && !out[t]) out[t] = { view: mk.view || 0, x: mk.x / 100, y: mk.y / 100, name: anchorName[mk.spot] || '' };
+    if (t) out[t] = { view: mk.view || 0, x: mk.x / 100, y: mk.y / 100, name: anchorName[mk.spot] || '' };
   }
   return out;
 }

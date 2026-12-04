@@ -1,10 +1,10 @@
 import { test, expect } from '@playwright/test';
 
-const orion = 'Orion {BEA94098-0000-0000-0000-504944564944}';
+const orion = 'Orion {BEA84098-0000-0000-0000-504944564944}';
 const fixture = `<ActionMaps version="1" optionsVersion="2" rebindVersion="2" profileName="viewer-test">
  <options type="joystick" instance="1" Product="${orion}"/>
  <options type="joystick" instance="4" Product="${orion}"/>
- <options type="joystick" instance="2" Product="TWCS {B687044F-0000-0000-0000-504944564944}"/>
+ <options type="joystick" instance="2" Product="WINWING Orion Throttle Base II + F15EX HANDLE L + F15EX HANDLE R {BD644098-0000-0000-0000-504944564944}"/>
  <options type="joystick" instance="3" Product="MFD1-R {BEE24098-0000-0000-0000-504944564944}"/>
  <actionmap name="spaceship_movement">
   <action name="v_master_mode_cycle_long"><rebind input="js1_button20" activationMode="delayed_press"/></action>
@@ -26,9 +26,9 @@ const pad = (index, vendor, product, name, buttons = 32) => ({
   axes: [0, 0, 0, 0, 0, 0, -1, 0, 0, 1.2857]
 });
 const pads = [
-  pad(0, '4098', 'bea9', 'WINWING Orion Joystick Base 2'),
-  pad(1, '4098', 'bea9', 'WINWING Orion Joystick Base 2'),
-  pad(2, '044f', 'b687', 'TWCS Throttle', 14),
+  pad(0, '4098', 'bea8', 'WINWING Orion Joystick Base 2'),
+  pad(1, '4098', 'bea8', 'WINWING Orion Joystick Base 2'),
+  pad(2, '4098', 'bd64', 'WINWING Orion Throttle Base II', 128),
   pad(3, '4098', 'bee1', 'WINWING MFD1-L')
 ];
 
@@ -90,7 +90,7 @@ test('the jsN dropdown re-slots every control of a controller, and unresolved sl
   await page.locator('.slot-select').selectOption('js1');
   await expect(page.locator('.sc-input .badge')).toHaveText('Slot chosen by you');
   await expect(page.locator('.empty')).toHaveText('Nothing is explicitly bound to js1_button1 in this profile.');
-  expect((await (await request.get('/api/viewer-preferences')).json()).pads).toEqual({ '4098:bea9|b32|a10|#0': 'js1' });
+  expect((await (await request.get('/api/viewer-preferences')).json()).pads).toEqual({ '4098:bea8|b32|a10|#0': 'js1' });
 
   // The choice covers the whole interface: another button on it follows without asking again.
   await press(page, 0, 19);
@@ -119,7 +119,7 @@ test('the jsN dropdown re-slots every control of a controller, and unresolved sl
   await expect(page.locator('#panel h2')).toHaveText('Axis SLIDER1');
   await expect(page.locator('.sc-input')).toHaveAttribute('data-input', 'js2_slider1');
   await expect(page.locator('.sc-input .badge')).toHaveText('Slot matched by product ID');
-  await expect(page.locator('[data-device=twcs]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('[data-device=orion-throttle]')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('.bound li')).toHaveCount(1);
 
   await setPad(page, 0, { axes: { 9: -1 } });
@@ -132,7 +132,7 @@ test('the jsN dropdown re-slots every control of a controller, and unresolved sl
 });
 
 test('older input corrections give way to the dropdown; photo markers persist; the source can switch', async ({ page, request }) => {
-  const key = '4098:bea9|b32|a10|#0|button|5';
+  const key = '4098:bea8|b32|a10|#0|button|5';
   expect((await request.put('/api/viewer-preferences', { data: { version: 1, source: 'workspace', pads: {}, inputs: { [key]: 'js1_button14' }, markers: {} } })).ok()).toBe(true);
   await page.reload();
   await press(page, 0, 5);
@@ -194,7 +194,7 @@ test('a pressed control is shown on the photo: link it to a spot once, then it l
   await page.locator('.spot[data-spot="orion-0"]').click();
   await expect(page.locator('.press-banner')).toHaveCount(0);
   await expect(page.locator('.marker.current .marker-tag')).toHaveText('Weapon release · Button 3 · 0 actions');
-  const key = '4098:bea9|b32|a10|#0|button|2';
+  const key = '4098:bea8|b32|a10|#0|button|2';
   expect((await (await request.get('/api/viewer-preferences')).json()).markers[key]).toEqual({ device: 'orion', view: 0, x: 48, y: 5, spot: 'orion-0' });
 
   await page.reload();
@@ -207,30 +207,41 @@ test('a pressed control is shown on the photo: link it to a spot once, then it l
   await expect(page.locator('.spot[data-spot="orion-0"]')).toHaveCount(0);
   await setPad(page, 2, { axes: { 0: 1 } });
   await expect(page.locator('#panel h2')).toHaveText('Axis X');
-  await expect(page.locator('.device-tab[data-device="twcs"]')).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.locator('.spot', { hasText: 'Mini-stick horizontal' })).toHaveCount(1);
-  await expect(page.locator('.spot', { hasText: 'Mini-stick press' })).toHaveCount(0);
+  await expect(page.locator('.device-tab[data-device="orion-throttle"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#deviceImage')).toHaveAttribute('src', '/assets/orion-throttle-1.png');
+  await expect(page.locator('.spot', { hasText: 'Left throttle lever' })).toHaveCount(1);
+  await expect(page.locator('.spot', { hasText: 'JETT' })).toHaveCount(0);
+  await page.locator('.spot', { hasText: 'Left throttle lever' }).click();
+  await expect(page.locator('.marker.current .marker-tag')).toContainText('Left throttle lever');
+  expect((await (await request.get('/api/viewer-preferences')).json()).markers['4098:bd64|b128|a10|#0|axis|0'])
+    .toMatchObject({ device: 'orion-throttle', view: 0, spot: 'orion-throttle-left-lever' });
+
+  // The grip views have no named spots: click where the control is.
+  await press(page, 2, 70);
+  await page.locator('.view-tab').nth(1).click();
+  await expect(page.locator('#deviceImage')).toHaveAttribute('src', '/assets/orion-throttle-2.png');
+  await expect(page.locator('.spot')).toHaveCount(0);
   const box = await page.locator('#deviceImage').boundingBox();
-  await page.mouse.click(box.x + box.width * .6, box.y + box.height * .7);
+  await page.mouse.click(box.x + box.width * .3, box.y + box.height * .4);
   await expect(page.locator('.marker.current')).toHaveCount(1);
-  expect((await (await request.get('/api/viewer-preferences')).json()).markers['044f:b687|b14|a10|#0|axis|0']).toMatchObject({ device: 'twcs', view: 0 });
+  expect((await (await request.get('/api/viewer-preferences')).json()).markers['4098:bd64|b128|a10|#0|button|70']).toMatchObject({ device: 'orion-throttle', view: 1 });
   expect((await request.put('/api/viewer-preferences', { data: { version: 1, source: 'active', pads: {}, inputs: {}, markers: { [key]: { device: 'orion', view: 0, x: 1, y: 1, spot: 'x"/>' } } } })).status()).toBe(400);
 });
 
-test('controllers beyond the browser limit are read directly from HID: every interface of TWCS and the MFDs', async ({ page }) => {
-  const device = (i, name, vid, pid, collection, axes = [], hat = false) => ({ i, name, vid, pid, usage: 4, buttons: name === 'TWCS Throttle' ? 14 : 32, axes, hat, collection });
+test('controllers beyond the browser limit are read directly from HID: the throttle and every interface of the MFDs', async ({ page }) => {
+  const device = (i, name, vid, pid, collection, axes = [], hat = false) => ({ i, name, vid, pid, usage: 4, buttons: pid === 'bd64' ? 128 : 32, axes, hat, collection });
   const list = [
-    device(0, 'WINWING Orion Joystick Base 2 + ZAXIS + JGRIP-F16', '4098', 'bea9', 1, [0, 1, 2, 3, 4, 5, 6], true),
+    device(0, 'WINWING Orion Joystick Base 2 + ZAXIS + JGRIP-F16', '4098', 'bea8', 1, [0, 1, 2, 3, 4, 5, 6], true),
     ...[1, 2, 3, 4].map(n => device(n, 'WINWING MFD1-L', '4098', 'bee1', n, n === 1 ? [6] : [])),
     ...[1, 2, 3, 4].map(n => device(4 + n, 'WINWING MFD1-R', '4098', 'bee2', n)),
-    device(9, 'TWCS Throttle', '044f', 'b687', 0, [6, 7, 4, 3, 5, 1, 0, 2], true)
+    device(9, 'WINWING Orion Throttle Base II + F15EX HANDLE L + F15EX HANDLE R', '4098', 'bd64', 0, [0, 1, 2, 3, 4, 5, 6, 7])
   ];
   const rest = [0, 0, 0, 0, 0, 0, 0, 0];
   const state = (i, b = [], h = -1) => ({ t: 's', i, b, a: rest, h });
   const steps = [
     [{ t: 'devices', list }, state(0, [2]), state(1), state(2), state(5, [15]), state(9)],
     [state(2, [5])],
-    [state(9, [], 2)]
+    [state(9, [100])]
   ];
   let request = 0;
   await page.route('**/api/hid/stream', route => {
@@ -241,12 +252,12 @@ test('controllers beyond the browser limit are read directly from HID: every int
   await expect(page.locator('#padStatus')).toContainText('Reading directly (all interfaces)');
   await expect(page.locator('#padStatus')).toContainText('MFD1-L ×4');
   await expect(page.locator('#padStatus')).toContainText('MFD1-R ×4');
-  await expect(page.locator('#padStatus')).toContainText('TWCS Throttle');
-  for (const id of ['twcs', 'mfd-l', 'mfd-r', 'orion']) await expect(page.locator(`.device-tab[data-device="${id}"]`)).toHaveClass(/connected/);
+  await expect(page.locator('#padStatus')).toContainText('Orion 2 Throttle / StrikeAce EX II');
+  for (const id of ['orion-throttle', 'mfd-l', 'mfd-r', 'orion']) await expect(page.locator(`.device-tab[data-device="${id}"]`)).toHaveClass(/connected/);
 
-  // MFD1-L interface 2, button 5 (HID button usage 5 = SC button5), then the TWCS hat. A switch already on at load is not a press.
-  await expect(page.locator('#recent .chip')).toHaveText(['TWCS Throttle · Hat right', 'MFD1-L · Button 5']);
-  await expect(page.locator('.device-tab[data-device="twcs"]')).toHaveAttribute('aria-pressed', 'true');
+  // MFD1-L interface 2, button 5 (HID button usage 5 = SC button5), then throttle button 100. A switch already on at load is not a press.
+  await expect(page.locator('#recent .chip')).toHaveText(['Orion 2 Throttle / StrikeAce EX II · Button 100', 'MFD1-L · Button 5']);
+  await expect(page.locator('.device-tab[data-device="orion-throttle"]')).toHaveAttribute('aria-pressed', 'true');
   await page.locator('#recent .chip', { hasText: 'MFD1-L · Button 5' }).click();
   await expect(page.locator('#panel h2')).toHaveText('Button 5');
   await expect(page.locator('#panel .eyebrow').first()).toHaveText('MFD1-L · interface 2 of 4');
@@ -256,7 +267,7 @@ test('controllers beyond the browser limit are read directly from HID: every int
 
 test('invalid viewer preferences are rejected and legacy reference pages still open', async ({ page, request }) => {
   expect((await request.put('/api/viewer-preferences', { data: { version: 1, source: 'active', pads: { x: 'js1' }, inputs: {}, markers: {} } })).status()).toBe(400);
-  expect((await request.put('/api/viewer-preferences', { data: { version: 1, source: 'active', pads: {}, inputs: { '4098:bea9|b32|a10|#0|button|5': 'js1_button1"/>' }, markers: {} } })).status()).toBe(400);
+  expect((await request.put('/api/viewer-preferences', { data: { version: 1, source: 'active', pads: {}, inputs: { '4098:bea8|b32|a10|#0|button|5': 'js1_button1"/>' }, markers: {} } })).status()).toBe(400);
   await page.locator('.menu summary').click();
   await page.locator('.menu a', { hasText: 'Old control inspector' }).click();
   await expect(page).toHaveURL(/\/legacy\/controls\.html$/);
@@ -272,7 +283,7 @@ test('exported layouts can be imported and compared with the bindings source for
  <actionmap name="spaceship_targeting"><action name="v_target_cycle_all_fwd"><rebind input="js1_button20"/></action></actionmap>
 </ActionMaps>`;
   // Friend's export numbers the Orion as js5; the comparison follows the product, not the jsN.
-  const layoutB = `<ActionMaps version="1" optionsVersion="2" rebindVersion="2" profileName="friend">${header([[5, orion], [2, 'TWCS {B687044F-0000-0000-0000-504944564944}']])}
+  const layoutB = `<ActionMaps version="1" optionsVersion="2" rebindVersion="2" profileName="friend">${header([[5, orion], [2, 'WINWING Orion Throttle Base II + F15EX HANDLE L + F15EX HANDLE R {BD644098-0000-0000-0000-504944564944}']])}
  <actionmap name="spaceship_movement"><action name="v_master_mode_cycle_long"><rebind input="js5_button20" activationMode="double_tap"/></action></actionmap>
  <actionmap name="seat_general"><action name="v_operator_mode_cycle_forward"><rebind input="js5_button20"/></action></actionmap>
  <actionmap name="spaceship_weapons"><action name="v_attack1"><rebind input="js1_button20"/></action></actionmap>

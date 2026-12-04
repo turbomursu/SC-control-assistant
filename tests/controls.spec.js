@@ -1,8 +1,8 @@
 import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 
-const stick = 'Stick {BEA94098-0000-0000-0000-504944564944}';
-const throttle = 'TWCS {B687044F-0000-0000-0000-504944564944}';
+const stick = 'Stick {BEA84098-0000-0000-0000-504944564944}';
+const throttle = 'WINWING Orion Throttle Base II + F15EX HANDLE L + F15EX HANDLE R {BD644098-0000-0000-0000-504944564944}';
 const current = `<ActionMaps version="1" profileName="control-test">
  <options type="joystick" instance="1" Product="${stick}"><pitch invert="1" exponent="1.7"/></options>
  <options type="joystick" instance="4" Product="${stick}"/>

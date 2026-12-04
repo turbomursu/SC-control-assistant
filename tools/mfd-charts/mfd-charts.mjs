@@ -36,8 +36,8 @@ const imageSize = b => { if (b.readUInt32BE(0) === 0x89504e47) return { width: b
     i += 2 + len; }
   throw new Error('Unknown image size'); };
 const PICTURE_CHARTS = [
-  { key: 'joystick', dev: 'orion', match: /Orion/i, heading: 'WINWING Orion 2 / F-16 joystick' },
-  { key: 'throttle', dev: 'twcs', match: /TWCS/i, heading: 'Thrustmaster TWCS throttle' },
+  { key: 'joystick', dev: 'orion', match: /Orion Joystick/i, heading: 'WINWING Orion 2 / F-16 joystick' },
+  { key: 'throttle', dev: 'orion-throttle', match: /Orion Throttle/i, heading: 'WINWING Orion 2 throttle / StrikeAce EX II' },
 ].map(c => ({ ...c, views: DEVICES.find(d => d.id === c.dev).images.map(f => {
   const b = fs.readFileSync(path.join(APP, 'public', 'assets', f));
   return { src: `data:image/${f.endsWith('.png') ? 'png' : 'jpeg'};base64,${b.toString('base64')}`, ...imageSize(b) };

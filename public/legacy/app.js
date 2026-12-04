@@ -109,9 +109,11 @@ function validateWorkspace(candidate) {
   return parsed;
 }
 function restoreSnapshot(candidate) {
-  const parsed = validateWorkspace(candidate);
-  state = structuredClone(candidate);
-  const upgraded = upgradeDeviceTemplates(state);
+  // Upgrade first: an older project can hold spots for a retired device, which validation would reject.
+  const next = structuredClone(candidate);
+  const upgraded = upgradeDeviceTemplates(next);
+  const parsed = validateWorkspace(next);
+  state = next;
   state.slotNotes ||= {};
   state.situationOverrides ||= {};
   state.source ||= {};
@@ -901,7 +903,9 @@ $('#restore').addEventListener('change', safe(async event => {
     if (!file) return;
     if (file.size > 10 * 1024 * 1024) throw new Error('Project exceeds 10 MB.');
     const candidate = JSON.parse(await file.text());
-    validateWorkspace(candidate);
+    const checked = structuredClone(candidate);
+    upgradeDeviceTemplates(checked);
+    validateWorkspace(checked);
     if (layout && !confirm('Replace this project with the backup, including its calibration?')) return;
     if (layout) history.push(snapshot());
     restoreSnapshot(candidate); future.length = 0; queueSave(); updateKnownInputs(); render();
@@ -924,7 +928,7 @@ async function init() {
     if (upgraded) {
       queueSave();
       await save();
-      notify('Orion updated to shaker-kit photos, with left thumb hat anchors and no Z-axis adapter. Existing XML bindings and other calibration are unchanged.');
+      notify(`${upgraded} Existing XML bindings and other calibration are unchanged.`);
     }
   } else {
     $('#saveStatus').textContent = 'No local project yet';

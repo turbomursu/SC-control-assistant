@@ -5,7 +5,7 @@ import { parseXml, readActions, explicitBindings } from '../public/actionmaps.js
 const tricky = `<?xml version="1.0" encoding="utf-8"?>
 <!-- exported by test -->
 <ActionMaps version="1"><ActionProfiles profileName="default">
- <options type="joystick" instance="1" Product="Orion {BEA94098-0000-0000-0000-504944564944}"/>
+ <options type="joystick" instance="1" Product="Orion {BEA84098-0000-0000-0000-504944564944}"/>
  <actionmap name="spaceship_movement">
   <action name="v_empty"/>
   <action name="v_roll"><rebind input="js1_x"/></action>

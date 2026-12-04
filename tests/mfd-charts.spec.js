@@ -24,7 +24,7 @@ test('MFD bindings use the shared reader: self-closing actions, profiles, commen
 test('slots follow enumeration, then the latest pp_resortdevices dump', () => {
   const log = [
     'Log started on Sat Aug 29 18:00:00 2026',
-    'Connected joystick0: Orion {BEA94098-0000-0000-0000-504944564944}',
+    'Connected joystick0: Orion {BEA84098-0000-0000-0000-504944564944}',
     'Connected joystick1: WINWING MFD1-L {BEE14098-0000-0000-0000-504944564944}',
     'Connected joystick2: WINWING MFD1-R {BEE24098-0000-0000-0000-504944564944}',
     '<2026-08-29T18:01:00.000Z> [Notice] dump\tjoystick1 (1)\tx',
@@ -86,12 +86,12 @@ test('ICP chart places pictured controls and lists the rest below the picture', 
 
 test('device markers convert every input kind and place bindings on cropped, stacked views', () => {
   const prefs = { markers: {
-    '4098:bea9|b32|a10|#1|button|2': { device: 'orion', view: 0, x: 44.5, y: 12, spot: 'orion-8' },
-    '4098:bea9|b32|a10|#0|hat|9|up': { device: 'orion', view: 0, x: 54, y: 4.5, spot: 'orion-1' },
-    '4098:bea9|b32|a10|#0|axis|0': { device: 'orion', view: 0, x: 48, y: 51 },
-    '4098:bea9|b32|a10|#0|button|0': { device: 'orion', view: 1, x: 37, y: 33, spot: 'orion-shaker-trigger' },
-    '4098:bea9|b32|a10|#2|axis|0': { device: 'orion', view: 0, x: 10, y: 10 },
-    '044f:b687|b14|a10|#0|button|1': { device: 'twcs', view: 0, x: 57, y: 43 } } };
+    '4098:bea8|b32|a10|#1|button|2': { device: 'orion', view: 0, x: 44.5, y: 12, spot: 'orion-8' },
+    '4098:bea8|b32|a10|#0|hat|9|up': { device: 'orion', view: 0, x: 54, y: 4.5, spot: 'orion-1' },
+    '4098:bea8|b32|a10|#0|axis|0': { device: 'orion', view: 0, x: 48, y: 51 },
+    '4098:bea8|b32|a10|#0|button|0': { device: 'orion', view: 1, x: 37, y: 33, spot: 'orion-shaker-trigger' },
+    '4098:bea8|b32|a10|#2|axis|0': { device: 'orion', view: 0, x: 10, y: 10 },
+    '4098:bd64|b128|a10|#0|button|1': { device: 'orion-throttle', view: 0, x: 57, y: 43 } } };
   const anchors = [{ id: 'orion-8', name: 'Upper left hat up' }, { id: 'orion-1', name: 'Trim up' }, { id: 'orion-shaker-trigger', name: 'Shaker trigger' }];
   const m = deviceMarkers(prefs, anchors, 'orion');
   expect(Object.keys(m).sort()).toEqual(['button1', 'button35', 'hat1_up', 'x']);
@@ -108,6 +108,18 @@ test('device markers convert every input kind and place bindings on cropped, sta
   const tops = [...html.matchAll(/class="v" style="left:([\d.]+)px;top:([\d.]+)px/g)].map(x => [+x[1], +x[2]]);
   expect(tops).toHaveLength(2); expect(tops[1][1]).toBeGreaterThan(tops[0][1]); // stacked, so no leader line crosses the other picture
 });
+test('single-interface markers number buttons directly, and a re-marked control replaces its old marker', () => {
+  const prefs = { markers: {
+    '4098:bea9|b32|a10|#1|button|2': { device: 'orion', view: 0, x: 10, y: 10, spot: 'orion-8' }, // before the joystick's USB ID changed
+    '4098:bd64|b128|a10|#0|button|99': { device: 'orion-throttle', view: 1, x: 30, y: 40 },
+    '4098:bd64|b128|a10|#0|axis|1': { device: 'orion-throttle', view: 0, x: 37.5, y: 54.4, spot: 'orion-throttle-right-lever' },
+    '4098:bea8|b42|a10|#0|button|34': { device: 'orion', view: 1, x: 50, y: 60 } } };
+  const anchors = [{ id: 'orion-8', name: 'Upper left hat up' }, { id: 'orion-throttle-right-lever', name: 'Right throttle lever' }];
+  expect(deviceMarkers(prefs, anchors, 'orion-throttle')).toEqual({
+    button100: { view: 1, x: 0.3, y: 0.4, name: '' }, y: { view: 0, x: 0.375, y: 0.544, name: 'Right throttle lever' } });
+  expect(deviceMarkers(prefs, anchors, 'orion').button35).toEqual({ view: 1, x: 0.5, y: 0.6, name: '' });
+});
+
 test('page reports an MFD the game did not list', () => {
   const html = buildPage({ title: 'MFD LEFT', slot: null, bound: {}, markers: [], note: 'game not running' });
   expect(html).toContain('Not reported by the game log');

@@ -29,8 +29,9 @@ modifier combos are tagged. Recent presses are chips in the footer.
   `js8_button3`) is a dropdown listing js1–js16 plus any other slot in the profile,
   each with its device and how many actions that input has there. Picking one,
   e.g. js8 → js6, re-slots **every** control of that controller interface and is
-  remembered; **Auto** returns to detection. Identical interfaces (the Orion
-  exposes four; js1/js4/js5/js6 share one product GUID) cannot be told apart from
+  remembered; **Auto** returns to detection. Identical interfaces (in SimAppPro's
+  multi-interface mode a WINWING device exposes several that share one product
+  GUID) cannot be told apart from
   the XML, so Auto shows the *likely* slot (the only matching slot with bindings on
   that input). Controllers without a slot identity (e.g. MFD1-L) show nothing until
   you choose; unidentified referenced slots such as js13/js14 are marked.
@@ -53,8 +54,9 @@ modifier combos are tagged. Recent presses are chips in the footer.
   `tools\HidReader.cs`, built-in Windows PowerShell; it only opens devices for
   shared reading and never writes to them). The server starts it when the page
   opens (about 1–2 s) and stops it 15 s after the last page closes. The footer
-  says "Reading directly (all interfaces): …"; each WINWING device has four
-  interfaces, shown as "interface N of 4". Switches already on when the page
+  says "Reading directly (all interfaces): …". The WINWING devices currently
+  report one interface each (the throttle 128 buttons, the Orion joystick 42); a
+  device that reports several is shown as "interface N of M". Switches already on when the page
   opens are not treated as presses. If the helper can't run, the page falls back
   to the browser (max. four controllers; Edge or Chrome). Set
   `SC_EDITOR_HID=off` to disable it. Slot choices made with the browser fallback
@@ -132,14 +134,16 @@ COM1 = b1, T-ILS 1 = b7, RCL = b10, WX = b29, FLIR up/down = b30/b31). The
 wheels are SYM = axis y, BRT = axis roty, RET DEPR = axis x and CONT = axis rotx.
 Inputs not identified on the picture (such as hat1, slider1, b26 and b28) stay
 unnamed. The window can be resized and maximized.
-The **Joystick** (Orion, `joystick.png`) and **Throttle** (TWCS, `throttle.png`)
-tabs work the same way. Their charts use the app's device photographs, cropped to
+The **Joystick** (Orion, `joystick.png`) and **Throttle** (Orion 2 throttle with
+the StrikeAce EX II grip, `throttle.png`) tabs work the same way. Their charts use the app's device photographs, cropped to
 the area of the press-to-show markers you saved in the viewer
 (`data\viewer-preferences.json`), so a control is only placed where you marked it.
 Names come from the marker's spot; position-only markers are shown unnamed.
 Bound inputs without a marker (for example Orion b3, b19, rotx and roty) are
 listed below the pictures. Orion buttons from the second SimAppPro interface
 (#1) are numbered b33 onwards; this is inferred, but it matches the profile.
+If a control has several markers (for example from before a device's USB ID
+changed), the last one saved is used, so marking it again replaces the old one.
 Closing the window only minimizes it. The tray icon has the same commands;
 double-click the icon to bring the window back. Press Esc on a chart to quit.
 
@@ -183,7 +187,8 @@ Open `http://127.0.0.1:4173/legacy/editor.html`.
 1. On first launch, the app reads the existing LIVE `actionmaps.xml` **without
    modifying it**. Later launches restore your local project. **Read LIVE profile**
    reads the game again; **Import XML** accepts a fresh in-game layout export.
-2. Select one of the five device photographs. Orion and TWCS have two views.
+2. Select one of the five device photographs. The Orion has two views and the
+   Orion 2 throttle three (base panel and two grip views).
    Click an anchor, then **Calibrate mapping**. Enter its exact Star Citizen input
    (`js2_x`, `js1_button20`, etc.) and how you verified it.
 3. Obtain that mapping by binding a known physical control to a test action in
@@ -250,8 +255,8 @@ Open `http://127.0.0.1:4173/legacy/editor.html`.
   replaces that blank, preserving any extra rebind attributes. Other-device
   blanks are unchanged. **Remove override** removes an entry and can restore a
   game default; **Unbind device** explicitly writes the per-device blank.
-- The five physical devices report seventeen logical interfaces. This is **not**
-  SC slot ordering. Product GUIDs may be shared across interfaces. The app never
+- The five physical devices report one logical interface each (seventeen in
+  SimAppPro's earlier multi-interface mode). This is **not** SC slot ordering. Product GUIDs may be shared across interfaces. The app never
   collapses slots by product ID, rewrites Product identities, or guesses slot
   assignments. `js13` / `js14` in the initial active profile have no Product
   identity and remain unresolved. The controller-slot screen supports local
@@ -390,6 +395,16 @@ left thumb hat. The unavailable Z-axis adapter is omitted from the diagram.
 Existing projects and older backups receive the new uncalibrated thumb/shaker
 anchors and lose only the retired adapter anchor; existing XML bindings, other
 calibration, custom anchor positions and non-Orion anchor IDs are preserved.
+The Thrustmaster TWCS throttle was replaced by the WINWING Orion Throttle Base II
+with the StrikeAce EX II metal grip (USB 4098:BD64, reported as "F15EX HANDLE L +
+F15EX HANDLE R"). Its three drawings (base panel, two grip views) come from the
+matching Joystick Diagrams template, turned upright. Base panel spots are named
+from the panel markings (LAUNCH BAR, HOOK, WING FOLD, …); each switch position and
+knob turn has its own spot because they usually report as separate buttons. The
+template's button numbers are not used. The grip views have no named spots: mark
+a grip control by clicking where it is. Older projects lose their TWCS anchors
+(the old editor says how many); all other anchor IDs stay the same. Saved TWCS
+markers in `data\viewer-preferences.json` are simply no longer shown.
 The MFD photograph is the generic Unit1 template shared visually by L/R, not a
 claim of exact variant. All initial anchors are uncalibrated. Positions and
 physical labels are editable; input numbers are never taken from diagram labels.
