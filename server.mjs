@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomUUID, createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
+import { loadGameSettings, defaultSettings, validGameSettings, activeInstall, gamePaths, describeInstall, detectInstalls, readBuild, samePath, settingsFile } from './tools/game-paths.mjs';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const publicDir = path.join(root, 'public');
@@ -12,20 +13,30 @@ const exportDir = path.join(dataDir, 'exports');
 const stateFile = path.join(dataDir, 'workspace.json');
 const referenceFile = path.join(dataDir, 'references.json');
 const preferencesFile = path.join(dataDir, 'inspector-preferences.json');
-const live = String.raw`C:\Program Files\Roberts Space Industries\StarCitizen\LIVE`;
+// Game folders (LIVE, PTU, HOTFIX...): the active one decides which actionmaps.xml, export folder and build are read.
+let { settings: gameSettings, saved: gameSettingsSaved } = loadGameSettings(dataDir);
+const install = () => activeInstall(gameSettingsSaved ? gameSettings : (gameSettings = defaultSettings()));
+const gameFiles = () => gamePaths(install());
 const sources = {
-  active: path.join(live, 'user', 'client', '0', 'Profiles', 'default', 'actionmaps.xml'),
-  exported: path.join(live, 'user', 'client', '0', 'controls', 'mappings', 'layout_290806_exported.xml')
+  active: () => gameFiles().actionmaps,
+  exported: () => path.join(gameFiles().mappingsDir, 'layout_290806_exported.xml')
 };
 // Layouts exported from the game (Options > Keybindings > Control profiles > Save). Listed for comparison only; never written.
-const mappingsDir = process.env.SC_EDITOR_MAPPINGS || path.join(live, 'user', 'client', '0', 'controls', 'mappings');
+const mappingsDir = () => process.env.SC_EDITOR_MAPPINGS || gameFiles().mappingsDir;
 const examplesDir = String.raw`C:\Users\hemuli\AppData\Local\Programs\Star Citizen Profile Editor\example-profiles`;
-const referenceSources = [
-  { id: 'live-export', kind: 'Previous LIVE export', path: sources.exported },
+const referenceSources = () => [
+  { id: 'live-export', kind: `Previous ${install().name} export`, path: sources.exported() },
   { id: 'example-twcs', kind: 'Installed editor example; LIVE compatibility unverified', path: path.join(examplesDir, 'layout_Thrustmaster.T.16000M.and.TWCS.modified.xml') },
   { id: 'example-hotas', kind: 'Installed editor example; LIVE compatibility unverified', path: path.join(examplesDir, 'layout_HOTAS_exported.xml') },
   { id: 'example-vpc', kind: 'Installed editor example; LIVE compatibility unverified', path: path.join(examplesDir, 'layout_DualVPCAlphas_exported.xml') }
 ];
+let gameWrites = Promise.resolve();
+function gameSettingsView() {
+  const settings = gameSettingsSaved ? gameSettings : (gameSettings = defaultSettings());
+  const installs = settings.installs.map(describeInstall);
+  const detected = detectInstalls().filter(found => !settings.installs.some(item => samePath(item.root, found.root)));
+  return { settings, saved: gameSettingsSaved, file: settingsFile(dataDir), installs, detected, mappingsOverride: process.env.SC_EDITOR_MAPPINGS || null };
+}
 let importedReferences = [];
 let savingReferences = false;
 let inspectorPreferences = { version: 1, hiddenControls: [], hiddenObserved: [] };
@@ -107,7 +118,7 @@ try {
 
 // Layout files the viewer can compare against the active profile: the game's export folder, this tool's exports and
 // XML the user imported into the reference library. Folder files are read-only and looked up by exact directory entry.
-const layoutFolders = { mappings: () => mappingsDir, exports: () => exportDir };
+const layoutFolders = { mappings: mappingsDir, exports: () => exportDir };
 async function folderLayouts(kind) {
   const dir = layoutFolders[kind]();
   let names;
@@ -301,13 +312,13 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && url.pathname === '/api/layouts') {
       const [mappings, exports] = await Promise.all([folderLayouts('mappings'), folderLayouts('exports')]);
       const imported = importedReferences.map(item => ({ id: `imported:${item.id}`, name: item.name, kind: 'imported', modified: item.modified }));
-      return send(res, 200, { items: [...mappings, ...imported, ...exports], mappingsDir });
+      return send(res, 200, { items: [...mappings, ...imported, ...exports], mappingsDir: mappingsDir(), install: install().name });
     }
     if (req.method === 'GET' && url.pathname === '/api/layouts/xml') {
       return send(res, 200, await comparableLayout(url.searchParams.get('id')));
     }
     if (req.method === 'GET' && url.pathname === '/api/reference-layouts') {
-      const results = await Promise.all(referenceSources.map(async source => {
+      const results = await Promise.all(referenceSources().map(async source => {
         try {
           const [xml, info] = await Promise.all([readFile(source.path, 'utf8'), stat(source.path)]);
           return { ...source, name: path.basename(source.path), modified: info.mtime.toISOString(), xml, digest: digest(xml), imported: false };
@@ -337,13 +348,31 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { removed: id });
     }
     if (req.method === 'GET' && url.pathname === '/api/source') {
-      const source = sources[url.searchParams.get('name')];
-      if (!source) return send(res, 400, { error: 'Unknown read-only source.' });
-      const [xml, info] = await Promise.all([readFile(source, 'utf8'), stat(source)]);
-      let build = 'Not available';
-      try { build = JSON.parse(await readFile(path.join(live, 'build_manifest.id'), 'utf8')).Data.Branch; }
-      catch (error) { if (error.code !== 'ENOENT') console.error('Could not read LIVE build metadata:', error.message); }
-      return send(res, 200, { xml, name: path.basename(source), path: source, modified: info.mtime.toISOString(), build });
+      const name = url.searchParams.get('name');
+      if (!Object.hasOwn(sources, name)) return send(res, 400, { error: 'Unknown read-only source.' });
+      const source = sources[name](), game = install();
+      let xml, info;
+      try { [xml, info] = await Promise.all([readFile(source, 'utf8'), stat(source)]); }
+      catch (error) {
+        if (error.code !== 'ENOENT') throw error;
+        throw Object.assign(new Error(`${game.name}: ${path.basename(source)} not found at ${source}. Check Game folders.`), { status: 404 });
+      }
+      const build = readBuild(game) || 'Not available';
+      return send(res, 200, { xml, name: path.basename(source), path: source, modified: info.mtime.toISOString(), build, install: { id: game.id, name: game.name, profile: game.profile } });
+    }
+    if (req.method === 'GET' && url.pathname === '/api/game-settings') return send(res, 200, gameSettingsView());
+    if (req.method === 'PUT' && url.pathname === '/api/game-settings') {
+      if (req.headers['content-type'] !== 'application/json') return send(res, 415, { error: 'JSON required.' });
+      const next = validGameSettings(await jsonBody(req));
+      const write = gameWrites.catch(() => {}).then(async () => {
+        const file = settingsFile(dataDir);
+        await writeFile(`${file}.tmp`, JSON.stringify(next, null, 2), 'utf8');
+        await rename(`${file}.tmp`, file);
+        gameSettings = next; gameSettingsSaved = true;
+      });
+      gameWrites = write;
+      await write;
+      return send(res, 200, gameSettingsView());
     }
     if (req.method === 'PUT' && url.pathname === '/api/workspace') {
       if (req.headers['content-type'] !== 'application/json') return send(res, 415, { error: 'JSON required.' });
@@ -413,6 +442,6 @@ function openBrowser() {
   child.on('error', error => console.error(`Open ${origin} in your browser (${error.message}).`));
 }
 server.listen(port, '127.0.0.1', () => {
-  console.log(`Star Citizen Control Assistant: ${origin}\nExports: ${exportDir}\nKeep this window open. Ctrl+C stops the server. Game files are read-only.`);
+  console.log(`Star Citizen Control Assistant: ${origin}\nGame folder: ${install().name} (${install().root})\nExports: ${exportDir}\nKeep this window open. Ctrl+C stops the server. Game files are read-only.`);
   if (process.argv.includes('--open')) openBrowser();
 });

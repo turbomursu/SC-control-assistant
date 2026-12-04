@@ -22,6 +22,7 @@
     "public/situations.js",
     "public/viewer-model.js",
     "public/controls-model.js",
-    "tools/mfd-charts/model.mjs"
+    "tools/mfd-charts/model.mjs",
+    "tools/game-paths.mjs"
   ]
 }

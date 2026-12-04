@@ -957,8 +957,22 @@ window.addEventListener('beforeunload', event => {
   if (generation !== savedGeneration) { event.preventDefault(); event.returnValue = ''; }
 });
 
+// Label the read buttons with the active game folder (LIVE, PTU...) chosen on the Game folders page.
+async function labelGameButtons() {
+  try {
+    const { settings } = await api('/api/game-settings');
+    const game = settings.installs.find(item => item.id === settings.active);
+    if (!game) return;
+    $('#loadLive').textContent = `Read ${game.name} profile`;
+    $('#loadLive').title = `${game.root} · profile ${game.profile}`;
+    $('#loadExport').textContent = `Read previous ${game.name} export`;
+  } catch { /* keep the generic labels */ }
+}
+window.addEventListener('focus', labelGameButtons);
+
 async function init() {
   render();
+  labelGameButtons();
   const saved = await api('/api/workspace');
   revision = saved.revision;
   $('#exportLocation').textContent = `Export folder: ${saved.exportDir}`;

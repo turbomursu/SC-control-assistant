@@ -163,7 +163,7 @@ test('older input corrections give way to the dropdown; photo markers persist; t
   await expect(page.locator('#panel h2')).toHaveText('Button 6');
   await expect(page.locator('.sc-input')).toHaveAttribute('data-input', 'js1_button6');
 
-  await page.locator('#source').selectOption('active');
+  await page.locator('#source').selectOption({ index: 0 });
   await expect(page.locator('#sourceInfo')).not.toContainText('Editor project');
   expect((await (await request.get('/api/viewer-preferences')).json()).source).toBe('active');
 

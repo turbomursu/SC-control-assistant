@@ -21,8 +21,10 @@ action bound to it beside the image, grouped by situation (SCM, NAV, ship combat
 mining, salvage, FPS, general). Activation modes (hold, double tap…) and
 modifier combos are tagged. Recent presses are chips in the footer.
 
-- **Bindings from** reads the active LIVE `actionmaps.xml` (default, read-only) or
-  the old editor's project.
+- **Bindings from** lists the profile of each game folder (*LIVE profile*,
+  *HOTFIX profile*…; see [Game folders](#game-folders)) and the editor project.
+  Game profiles are read-only. Picking another game folder makes it the active one
+  for the whole app, including the bindings editor and the MFD charts.
 - Only explicit, non-blank rebinds in the XML are listed. Blank per-device
   overrides are unbinds; game defaults absent from the XML are not invented.
 - **Slot (`jsN`) dropdown**: the `jsN` in front of the input (e.g. `js8` in
@@ -155,8 +157,10 @@ The tray program does four things:
   as MFD-R, then remembers their positions in `data\mfd-charts\displays.json`.
   If a screen disappears or comes back, it shows a notification.
 - Runs `tools\mfd-charts\mfd-charts.mjs --watch` hidden in the background. That
-  watcher reads the active `actionmaps.xml`, the jsN device list in `Game.log`
-  (including the latest `pp_resortdevices` dump) and your saved button markers.
+  watcher reads the active game folder's `actionmaps.xml`, the jsN device list in
+  its `Game.log` (including the latest `pp_resortdevices` dump) and your saved
+  button markers. Switching the active game folder moves the charts with it;
+  `--sc-root <folder>` (and `--sc-profile <name>`) pins a folder instead.
 - Renders `mfd-l.png` and `mfd-r.png` (one square image the width of the screen)
   with Edge, but only when something changed.
 - Reloads each chart when its image changes, aligned to the bottom of the screen.
@@ -188,9 +192,9 @@ Opens in its own window from **Bindings editor ↗** in the main window's header
 at `http://127.0.0.1:4173/editor.html` (the old `/legacy/editor.html` address
 forwards there). It edits a local project, never the game's files.
 
-1. On first launch, the app reads the existing LIVE `actionmaps.xml` **without
-   modifying it**. Later launches restore your local project. **Read LIVE profile**
-   reads the game again; **Import XML** accepts a fresh in-game layout export.
+1. On first launch, the app reads the active game folder's `actionmaps.xml`
+   **without modifying it**. Later launches restore your local project.
+   **Read LIVE profile** (named after the active game folder) reads the game again; **Import XML** accepts a fresh in-game layout export.
 2. Select one of the five device photographs. The Orion has two views and the
    Orion 2 throttle three (base panel and two grip views).
    Click an anchor, then **Calibrate mapping**. Enter its exact Star Citizen input
@@ -395,6 +399,30 @@ save is `data\workspace.previous.json`. **Guide & backups** can download/restore
 a portable project JSON. XML exports do not contain visual calibration.
 `data\viewer-preferences.json` holds the controller viewer's slot choices, input
 corrections and photo markers; delete it to reset them.
+`data\game-settings.json` holds the game folders; delete it to go back to the
+detected channels.
+
+## Game folders
+
+**Game folders…** (next to *Bindings from*, and in the bindings editor) opens a
+page listing the Star Citizen folders the app reads. Each entry is a channel
+folder (the one holding `Game.log` and `user\client\0`, e.g. `LIVE`, `PTU`,
+`HOTFIX`, `4.0_PREVIEW`, or a copy on another drive) plus the SC profile inside it
+(`user\client\0\Profiles\<profile>`, normally `default`).
+
+- Until you save, the list is detected from the RSI launcher folder
+  (`C:\Program Files\Roberts Space Industries\StarCitizen`; set
+  `SC_EDITOR_LIBRARY` for another one), LIVE first.
+- Each entry shows what was found: the profile's `actionmaps.xml`, `Game.log`, the
+  number of exported layouts and the game build. Channels found but not listed
+  are offered as **+ PTU**-style buttons.
+- The **active** folder is read by the viewer, the bindings editor (**Read …
+  profile**, **Read previous … export**), the layout comparison (its
+  `controls\mappings` folder) and the MFD charts. Switch it here or from
+  *Bindings from*.
+- Photo markers and slot choices are shared by all folders, since they describe
+  the physical controllers.
+- Game folders are only read. The app never writes inside them.
 
 The server uses atomic workspace replacement and rejects stale multi-tab writes.
 Use one editing tab. If autosave fails, download a project backup before reloading

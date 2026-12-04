@@ -58,6 +58,36 @@ async function savePrefs() {
   prefs = await api('/api/viewer-preferences', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(prefs) });
 }
 
+// Game folders (LIVE, PTU, HOTFIX...): "Bindings from" lists each folder's profile; picking one makes it the active folder.
+let games = null;
+let gameKey = '';
+const activeGame = () => games?.settings.installs.find(item => item.id === games.settings.active) || null;
+const gameSignature = () => { const game = activeGame(); return game ? `${game.id}|${game.root}|${game.profile}` : ''; };
+async function loadGames() {
+  try { games = await api('/api/game-settings'); } catch (error) { games = null; toast(error.message, true); }
+  renderSourceSelect();
+}
+function renderSourceSelect() {
+  const select = $('#source');
+  const project = select.querySelector('[value=workspace]');
+  const options = games ? games.settings.installs.map(item => {
+    const option = el('option', '', `${item.name} profile${item.profile === 'default' ? '' : ` (${item.profile})`}`);
+    option.value = `game:${item.id}`;
+    option.title = item.root;
+    return option;
+  }) : [Object.assign(el('option', '', 'Game profile'), { value: 'game:' })];
+  select.replaceChildren(...options, project);
+  select.value = prefs.source === 'workspace' && !project.disabled ? 'workspace' : `game:${games ? games.settings.active : ''}`;
+}
+// Another folder means another export folder too: forget cached comparison layouts and list them again.
+async function gameChanged() {
+  gameKey = gameSignature();
+  comparedCache.clear();
+  await loadBindings();
+  await loadLayoutList();
+  await loadCompared();
+}
+
 async function loadBindings() {
   layout = null; slots = []; loadError = '';
   const { workspace } = await api('/api/workspace').catch(() => ({ workspace: null }));
@@ -71,19 +101,21 @@ async function loadBindings() {
     } else {
       const source = await api('/api/source?name=active');
       layout = new Layout(source.xml);
-      $('#sourceInfo').textContent = `${source.name} · saved ${new Date(source.modified).toLocaleString()}`;
+      $('#sourceInfo').textContent = `${source.install?.name || 'Game'} · ${source.name} · saved ${new Date(source.modified).toLocaleString()}`;
+      $('#sourceInfo').title = source.path;
     }
-    $('#source').value = prefs.source === 'workspace' && workspace ? 'workspace' : 'active';
+    renderSourceSelect();
     slots = slotIdentities(layout);
   } catch (error) {
     loadError = error.message;
     $('#sourceInfo').textContent = 'Could not read bindings';
+    renderSourceSelect();
   }
   render();
 }
 
 // ---------- Layout comparison ----------
-const kindNames = { mappings: 'Exported from the game (LIVE)', imported: 'Imported into this tool', exports: 'Saved by this tool' };
+const kindNames = { mappings: 'Exported from the game', imported: 'Imported into this tool', exports: 'Saved by this tool' };
 function shortLayoutName(name = '') {
   return name.replace(/\.xml$/i, '').replace(/^layout_/i, '').replace(/_exported$/i, '') || name;
 }
@@ -99,7 +131,7 @@ function renderCompareSelects() {
     none.value = '';
     const groups = Object.entries(kindNames).map(([kind, name]) => {
       const group = el('optgroup');
-      group.label = name;
+      group.label = kind === 'mappings' && activeGame() ? `${name} (${activeGame().name})` : name;
       for (const item of layoutList.filter(entry => entry.kind === kind)) {
         const option = el('option', '', `${index ? 'B' : 'A'}: ${shortLayoutName(item.name)} · ${new Date(item.modified).toLocaleDateString()}`);
         option.value = item.id; option.title = item.name;
@@ -173,7 +205,14 @@ $('#openEditor').addEventListener('click', event => {
   if (!editorWindow) location.href = '/editor.html'; // pop-ups blocked: open it here instead
 });
 // The project may change in the editor window; show its latest state when this window regains focus.
-window.addEventListener('focus', () => { if (prefs.source === 'workspace') loadBindings().catch(error => toast(error.message, true)); });
+// Edits made in the editor or Game folders windows show up when this window is focused again.
+window.addEventListener('focus', async () => {
+  try {
+    await loadGames();
+    if (gameSignature() !== gameKey) await gameChanged();
+    else if (prefs.source === 'workspace') await loadBindings();
+  } catch (error) { toast(error.message, true); }
+});
 $('#importFile').addEventListener('change', event => {
   const files = [...event.target.files];
   event.target.value = '';
@@ -182,7 +221,7 @@ $('#importFile').addEventListener('change', event => {
 
 function renderComparison(result) {
   const section = el('section', 'compare');
-  const base = prefs.source === 'workspace' && $('#source').value === 'workspace' ? 'Project' : 'LIVE';
+  const base = prefs.source === 'workspace' && $('#source').value === 'workspace' ? 'Project' : activeGame()?.name || 'Game';
   const columns = [{ letter: '', name: base, title: $('#sourceInfo').textContent, input: result.input, note: '', bound: result.bound }];
   compared.forEach((other, index) => {
     if (!other) return;
@@ -779,9 +818,17 @@ $('#photo').addEventListener('click', event => {
   saveMarker(key, { device: selectedDevice, view: selectedView, x, y }).catch(error => toast(error.message, true));
 });
 $('#cancelPlace').addEventListener('click', event => { event.stopPropagation(); stopPlacing(); render(); });
-$('#source').addEventListener('change', () => {
-  prefs = { ...prefs, source: $('#source').value };
-  savePrefs().then(loadBindings).catch(error => toast(error.message, true));
+$('#source').addEventListener('change', async () => {
+  const value = $('#source').value;
+  try {
+    const id = value.startsWith('game:') ? value.slice(5) : null;
+    if (id && games && games.settings.active !== id) {
+      games = await api('/api/game-settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...games.settings, active: id }) });
+    }
+    prefs = { ...prefs, source: id === null ? 'workspace' : 'active' };
+    await savePrefs();
+    if (gameSignature() !== gameKey) await gameChanged(); else await loadBindings();
+  } catch (error) { toast(error.message, true); renderSourceSelect(); }
 });
 window.addEventListener('keydown', event => { if (event.key === 'Escape' && placing) { stopPlacing(); render(); } });
 
@@ -789,6 +836,8 @@ async function init() {
   try { prefs = await api('/api/viewer-preferences'); } catch (error) { toast(error.message, true); }
   render();
   connectNative();
+  await loadGames();
+  gameKey = gameSignature();
   await loadBindings();
   renderCompareSelects();
   loadLayoutList().then(loadCompared).catch(error => toast(error.message, true));

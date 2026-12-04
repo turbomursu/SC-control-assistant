@@ -2,7 +2,8 @@
 //   node tools/mfd-charts/mfd-charts.mjs --once     render once and exit
 //   node tools/mfd-charts/mfd-charts.mjs --watch    poll the profile, Game.log and saved markers; re-render on change
 // Options: --out <dir> (default data/mfd-charts)  --size <px> (default 768)  --interval <s> (default 3)
-//          --sc-root <LIVE folder>  --parent-pid <pid> (exit when that process ends)
+//          --sc-root <game folder> [--sc-profile <name>]  --parent-pid <pid> (exit when that process ends)
+// Without --sc-root the active game folder from the app's Game folders page (data/game-settings.json) is used and followed.
 // Also renders icp.png, joystick.png and throttle.png for the MFD charts window.
 // Reads only: actionmaps.xml, Game.log, data/viewer-preferences.json. Never writes to the game folder.
 import fs from 'node:fs';
@@ -13,16 +14,21 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { MFDS, PICTURE_CHARTS, ICP, parseSlots, parseBindings, parseMarkers, slotFor, buildPage, clampSpacing, DEFAULT_SPACING, deviceBindings, ICP_CONTROLS,
   buildIcpPage, deviceMarkers, markerCrops, buildDevicePage } from './model.mjs';
 import { initialAnchors } from '../../public/devices.js';
+import { loadGameSettings, activeInstall, gamePaths } from '../game-paths.mjs';
 
 const APP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const arg = (name, def) => { const i = process.argv.indexOf('--' + name); return i > 0 && process.argv[i + 1] ? process.argv[i + 1] : def; };
 const OUT = path.resolve(APP, arg('out', path.join('data', 'mfd-charts')));
 const SIZE = +arg('size', 768);
 const INTERVAL = +arg('interval', 3) * 1000;
-const SC_ROOT = arg('sc-root', 'C:\\Program Files\\Roberts Space Industries\\StarCitizen\\LIVE');
+const SC_ROOT = arg('sc-root', '');
 const PARENT = +arg('parent-pid', 0);
-const PROFILE = path.join(SC_ROOT, 'user', 'client', '0', 'Profiles', 'default', 'actionmaps.xml');
-const GAME_LOG = path.join(SC_ROOT, 'Game.log');
+// The game folder to read, re-resolved on every update so switching folders in the app moves the charts with it.
+function gameTarget() {
+  const install = SC_ROOT ? { name: path.basename(SC_ROOT), root: SC_ROOT, profile: arg('sc-profile', 'default') } : activeInstall(loadGameSettings(path.join(APP, 'data')).settings);
+  const paths = gamePaths(install);
+  return { name: install.name, profile: paths.actionmaps, gameLog: paths.gameLog };
+}
 const PREFS = path.join(APP, 'data', 'viewer-preferences.json');
 const REFRESH = path.join(OUT, 'refresh.flag');
 const SETTINGS = path.join(OUT, 'settings.json'); // { "osbSpacing": 0.15 } written by the MFD charts window
@@ -65,10 +71,11 @@ let lastSig = null, lastSlots = null;
 const lastHtml = {};
 async function update(force = false) {
   const running = await gameRunning();
-  const sig = [stamp(PROFILE), stamp(GAME_LOG), stamp(PREFS), stamp(SETTINGS), running, SIZE].join('|');
+  const { name: GAME, profile: PROFILE, gameLog: GAME_LOG } = gameTarget();
+  const sig = [PROFILE, stamp(PROFILE), stamp(GAME_LOG), stamp(PREFS), stamp(SETTINGS), running, SIZE].join('|');
   if (!force && sig === lastSig) return null;
   lastSig = sig;
-  const status = { updated: new Date().toISOString(), gameRunning: running, profile: PROFILE, gameLog: GAME_LOG, mfds: {}, messages: [] };
+  const status = { updated: new Date().toISOString(), gameRunning: running, game: GAME, profile: PROFILE, gameLog: GAME_LOG, mfds: {}, messages: [] };
   if (!fs.existsSync(PROFILE)) status.messages.push('Active profile not found: ' + PROFILE);
   if (!fs.existsSync(GAME_LOG)) status.messages.push('Game.log not found: ' + GAME_LOG);
   const bound = fs.existsSync(PROFILE) ? parseBindings(fs.readFileSync(PROFILE, 'utf8')) : {};
@@ -124,7 +131,8 @@ for (const html of fs.readdirSync(OUT).filter(f => f.endsWith('.html'))) lastHtm
 if (!process.argv.includes('--watch')) {
   console.log(summary(await update(true)));
 } else {
-  console.log(`Watching ${PROFILE} and ${GAME_LOG}; images in ${OUT}`);
+  const first = gameTarget();
+  console.log(`Watching ${first.name}: ${first.profile} and ${first.gameLog}${SC_ROOT ? '' : ' (follows the active game folder)'}; images in ${OUT}`);
   let lastSummary = '';
   for (;;) {
     if (PARENT) { try { process.kill(PARENT, 0); } catch { process.exit(0); } }

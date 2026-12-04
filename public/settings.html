@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Game folders</title>
+  <link rel="stylesheet" href="/viewer.css">
+  <link rel="stylesheet" href="/settings.css">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <script type="module" src="/settings.js"></script>
+</head>
+<body class="settings">
+  <main>
+    <h1>Game folders</h1>
+    <p class="muted">Each entry is one Star Citizen install folder (LIVE, PTU, HOTFIX, a preview channel or a copy on another
+      drive) and the SC profile inside it. The <strong>active</strong> one is what the controller viewer, the bindings editor
+      and the MFD charts read. Game files are only read, never written.</p>
+    <form id="form" novalidate>
+      <div id="installs"></div>
+      <div class="row-tools">
+        <button id="add" type="button">+ Add game folder</button>
+        <span id="detected"></span>
+      </div>
+      <div class="save-bar">
+        <button id="save" type="submit" class="primary">Save</button>
+        <button id="revert" type="button">Undo changes</button>
+        <span id="status" class="muted" role="status"></span>
+      </div>
+    </form>
+    <p id="fileInfo" class="muted small"></p>
+  </main>
+  <div id="toast" hidden></div>
+</body>
+</html>

@@ -1,0 +1,26 @@
+body.settings main { display: block; max-width: 980px; margin: 0 auto; padding: 28px 24px 60px; }
+body.settings h1 { font-size: 22px; margin-bottom: 6px; }
+.install { margin: 14px 0; padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+.install.active { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
+.install-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.install-head .use { display: flex; align-items: center; gap: 6px; font-weight: 600; }
+.install-head .name { width: 200px; font-weight: 600; }
+.install-head .remove { margin-left: auto; }
+.install-fields { display: grid; grid-template-columns: 1fr 220px; gap: 10px; margin-top: 10px; }
+.install-fields label { display: grid; gap: 3px; font-size: 12.5px; color: var(--muted); }
+.install-fields input { color: var(--text); font-size: 14px; }
+.checks { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 10px 0 0; padding: 0; list-style: none; font-size: 13px; }
+.checks .ok::before { content: "✓ "; color: var(--ok); }
+.checks .missing { color: var(--warn); }
+.checks .missing::before { content: "✗ "; }
+.checks .pending { color: var(--muted); font-style: italic; }
+.row-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0 20px; }
+#detected { display: contents; }
+.suggest { border-style: dashed; }
+.save-bar { display: flex; align-items: center; gap: 10px; position: sticky; bottom: 0; padding: 12px 0; background: var(--bg); border-top: 1px solid var(--line); }
+button.primary { background: #1d3b55; border-color: var(--accent); font-weight: 600; }
+button:disabled { opacity: .5; cursor: default; }
+.small { font-size: 12.5px; }
+#toast { position: fixed; right: 20px; bottom: 20px; padding: 10px 14px; border-radius: 8px; background: #1d3b55; border: 1px solid var(--accent); }
+#toast.error { background: #4a1f24; border-color: var(--bad); }
+@media (max-width: 640px) { .install-fields { grid-template-columns: 1fr; } }
