@@ -88,6 +88,12 @@ async function update(force = false) {
   const markers = parseMarkers(prefs, initialAnchors());
   const spacing = readSpacing();
   Object.assign(status, { logStart: log.logStart || null, resortedAt: log.resortedAt || null, slots, osbSpacing: spacing });
+  const countBindings = slot => Object.keys(bound).filter(k => k.startsWith(slot + '_')).reduce((s, k) => s + bound[k].length, 0);
+  // Every controller the game reports, plus jsN slots the profile binds that the game did not report (device: null).
+  const isJs = s => /^js\d+$/.test(s);
+  const allSlots = new Set([...Object.keys(slots).filter(isJs), ...Object.keys(bound).map(k => k.split('_')[0]).filter(isJs)]);
+  status.controllers = [...allSlots].sort((a, b) => +a.slice(2) - +b.slice(2))
+    .map(slot => ({ slot, device: slots[slot] || null, bindings: countBindings(slot) }));
   for (const m of MFDS) {
     const slot = slotFor(slots, m.match);
     const note = running ? 'live game' : 'last game session';
@@ -96,7 +102,7 @@ async function update(force = false) {
     const changed = force || html !== lastHtml[m.dev] || !fs.existsSync(png);
     if (changed) render(html, png);
     lastHtml[m.dev] = html;
-    const n = slot ? Object.keys(bound).filter(k => k.startsWith(slot + '_')).reduce((s, k) => s + bound[k].length, 0) : 0;
+    const n = slot ? countBindings(slot) : 0;
     status.mfds[m.dev] = { slot, device: slot ? slots[slot] : null, bindings: n, image: png, rendered: changed };
   }
   if (ICP) {

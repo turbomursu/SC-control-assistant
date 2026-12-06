@@ -16,6 +16,36 @@ $out = Join-Path $app 'data\mfd-charts'
 New-Item -ItemType Directory -Force $out | Out-Null
 $roles = [ordered]@{ L = @{ Name = 'MFD-L'; Png = Join-Path $out 'mfd-l.png' }; R = @{ Name = 'MFD-R'; Png = Join-Path $out 'mfd-r.png' } }
 $layoutFile = Join-Path $out 'displays.json'
+# Window settings (bezel spacing, chosen screens), shared with the watcher, which reads osbSpacing.
+$settingsFile = Join-Path $out 'settings.json'
+function Read-Settings {
+  $h = @{}
+  try { $o = Get-Content $settingsFile -Raw | ConvertFrom-Json; foreach ($p in $o.PSObject.Properties) { $h[$p.Name] = $p.Value } } catch { }
+  $h
+}
+function Save-Setting($name, $value) {
+  $h = Read-Settings; $h[$name] = $value
+  Set-Content $settingsFile ($h | ConvertTo-Json -Compress -Depth 5) -NoNewline
+}
+
+# Screen chosen for each role in the window: auto (portrait screens, left to right), none, or a specific screen.
+function Get-BoundsKey($s) { '{0},{1},{2},{3}' -f $s.Bounds.X, $s.Bounds.Y, $s.Bounds.Width, $s.Bounds.Height }
+$script:screenSel = @{ L = @{ mode = 'auto' }; R = @{ mode = 'auto' } }
+try {
+  $savedSel = (Read-Settings).screens
+  foreach ($r in 'L', 'R') {
+    $v = $savedSel.$r
+    if ($v -and $v.mode -in 'auto', 'none', 'screen') { $script:screenSel[$r] = @{ mode = [string]$v.mode; device = [string]$v.device; bounds = [string]$v.bounds } }
+  }
+} catch { }
+# A chosen screen is found by name and position, then by name alone (it moved), then by position alone (Windows renumbered it).
+function Find-Screen($sel) {
+  $all = [System.Windows.Forms.Screen]::AllScreens
+  $m = $all | Where-Object { $_.DeviceName -eq $sel.device -and (Get-BoundsKey $_) -eq $sel.bounds } | Select-Object -First 1
+  if (-not $m) { $m = $all | Where-Object DeviceName -eq $sel.device | Select-Object -First 1 }
+  if (-not $m -and $sel.bounds) { $m = $all | Where-Object { (Get-BoundsKey $_) -eq $sel.bounds } | Select-Object -First 1 }
+  $m
+}
 
 $mutex = New-Object System.Threading.Mutex($false, 'Local\SC-Control-Assistant-MFD-Charts')
 if (-not $mutex.WaitOne($(if ($Restarted) { 15000 } else { 0 }))) {
@@ -32,7 +62,8 @@ function Start-Watcher {
     -RedirectStandardOutput (Join-Path $out 'watcher.log') -RedirectStandardError (Join-Path $out 'watcher-errors.log')
 }
 
-# Which screen is which: two portrait screens -> by position (remembered); one -> the role it had last time.
+# Which screen is which: -Left/-Right on the command line, else the screens chosen in the window. Roles left on Auto use
+# the portrait screens: two -> by position (remembered); one -> the role it had last time.
 function Get-Targets {
   $all = [System.Windows.Forms.Screen]::AllScreens
   $t = @{}
@@ -41,8 +72,20 @@ function Get-Targets {
     if ($Right) { $t.R = $all | Where-Object DeviceName -eq $Right | Select-Object -First 1 }
     return $t
   }
-  $portrait = @($all | Where-Object { $_.Bounds.Height -gt $_.Bounds.Width } | Sort-Object { $_.Bounds.X }, { $_.Bounds.Y })
-  $key = { param($s) '{0},{1},{2},{3}' -f $s.Bounds.X, $s.Bounds.Y, $s.Bounds.Width, $s.Bounds.Height }
+  $taken = @(); $auto = @()
+  foreach ($r in 'L', 'R') {
+    $sel = $script:screenSel[$r]
+    if ($sel.mode -eq 'screen') { $s = Find-Screen $sel; if ($s -and $taken -notcontains $s.DeviceName) { $t[$r] = $s; $taken += $s.DeviceName } }
+    elseif ($sel.mode -ne 'none') { $auto += $r }
+  }
+  if (-not $auto.Count) { return $t }
+  $portrait = @($all | Where-Object { $_.Bounds.Height -gt $_.Bounds.Width -and $taken -notcontains $_.DeviceName } | Sort-Object { $_.Bounds.X }, { $_.Bounds.Y })
+  if ($auto.Count -eq 1) {
+    # The other role has a chosen screen: MFD-L takes the leftmost remaining portrait screen, MFD-R the rightmost.
+    if ($portrait.Count) { $t[$auto[0]] = if ($auto[0] -eq 'L') { $portrait[0] } else { $portrait[-1] } }
+    return $t
+  }
+  $key = { param($s) Get-BoundsKey $s }
   if ($portrait.Count -ge 2) {
     $t.L = $portrait[0]; $t.R = $portrait[1]
     if ($Swap) { $t.L, $t.R = $t.R, $t.L }
@@ -106,11 +149,23 @@ function Get-StatusText {
     $e = $script:forms[$r]; $dev = if ($r -eq 'L') { 'mfd-l' } else { 'mfd-r' }
     $m = if ($s -and $s.mfds) { $s.mfds.$dev } else { $null }
     $slot = if ($m -and $m.slot) { "$($m.slot), $($m.bindings) bindings" } else { 'not reported by the game' }
-    "$($roles[$r].Name): " + $(if ($e) { "display $($e.Screen) $($e.Bounds.Width)x$($e.Bounds.Height)" } else { 'display NOT FOUND' }) + "; game: $slot"
+    $sel = $script:screenSel[$r]
+    $how = if ($Left -or $Right) { 'set on the command line' } elseif ($sel.mode -eq 'screen') { 'chosen' } else { 'auto' }
+    $where = if ($e) { "display $($e.Screen) $($e.Bounds.Width)x$($e.Bounds.Height) ($how)" }
+    elseif (-not ($Left -or $Right) -and $sel.mode -eq 'none') { 'not shown (None chosen)' }
+    elseif (-not ($Left -or $Right) -and $sel.mode -eq 'screen') { "chosen display $($sel.device) NOT CONNECTED" }
+    else { 'display NOT FOUND' }
+    "$($roles[$r].Name): $where; game: $slot"
   }
   $game = if (-not $s) { 'Waiting for the first update...' } elseif ($s.gameRunning) { 'Star Citizen is running (live configuration).' } else { 'Star Citizen is not running (last game session).' }
+  # Every jsN controller the game reports, like the MFD lines, with the chart it feeds.
+  $ctrl = foreach ($c in @($(if ($s) { $s.controllers }))) {
+    $uses = @(foreach ($k in 'icp', 'joystick', 'throttle') { if ($s.$k -and $s.$k.slot -eq $c.slot) { (Get-Culture).TextInfo.ToTitleCase($k) -replace '^Icp$', 'ICP' } }) +
+      @(foreach ($r in $roles.Keys) { $dev = if ($r -eq 'L') { 'mfd-l' } else { 'mfd-r' }; if ($s.mfds.$dev.slot -eq $c.slot) { $roles[$r].Name } })
+    "$($c.slot): " + $(if ($c.device) { $c.device } else { 'not reported by the game' }) + $(if ($uses) { " ($($uses -join ', '))" } else { '' }) + "; $($c.bindings) bindings"
+  }
   $watch = if ($NoWatcher) { 'Watcher disabled.' } elseif ($script:watcher -and -not $script:watcher.HasExited) { 'Watcher running.' } else { 'Watcher NOT running.' }
-  (@($game) + $lines + @($watch) + @($(if ($s) { $s.messages }))) -join "`n"
+  (@($game) + $lines + @($ctrl) + @($watch) + @($(if ($s) { $s.messages }))) -join "`n"
 }
 
 function Invoke-Tick {
@@ -125,9 +180,10 @@ function Invoke-Tick {
     if ($s -and -not $e) { $script:forms[$r] = New-ChartForm $r $s }
     if ($script:forms[$r]) { Update-Image $script:forms[$r] $roles[$r].Png }
   }
-  $avail = ($roles.Keys | ForEach-Object { "$($roles[$_].Name) " + $(if ($script:forms[$_]) { 'shown' } else { 'display missing' }) }) -join ', '
+  $off = { param($r) -not ($Left -or $Right) -and $script:screenSel[$r].mode -eq 'none' }
+  $avail = ($roles.Keys | ForEach-Object { "$($roles[$_].Name) " + $(if ($script:forms[$_]) { 'shown' } elseif (& $off $_) { 'off' } else { 'display missing' }) }) -join ', '
   if ($avail -ne $script:lastAvail) {
-    $icon = if ($script:forms.Count -lt 2) { 'Warning' } else { 'Info' }
+    $icon = if (@($roles.Keys | Where-Object { -not $script:forms[$_] -and -not (& $off $_) }).Count) { 'Warning' } else { 'Info' }
     $tray.ShowBalloonTip(4000, 'MFD charts', $avail, $icon); $script:lastAvail = $avail
   }
   $s = Read-Status
@@ -135,6 +191,7 @@ function Invoke-Tick {
   $tray.Text = $tip.Substring(0, [Math]::Min(63, $tip.Length))
   $text = (Get-StatusText) -replace "`n", "`r`n"
   if ($statusBox.Text -ne $text) { $statusBox.Text = $text }
+  Update-ScreenCombos
   foreach ($d in $script:devicePages) { Update-DeviceList $s $d }
 }
 
@@ -149,19 +206,93 @@ $control.Location = New-Object System.Drawing.Point(([Math]::Max($wa.Left, $wa.R
 $statusBox = New-Object System.Windows.Forms.TextBox
 $statusBox.Multiline = $true; $statusBox.ReadOnly = $true; $statusBox.ScrollBars = 'Vertical'; $statusBox.BorderStyle = 'None'
 $statusBox.BackColor = $control.BackColor; $statusBox.Font = New-Object System.Drawing.Font('Segoe UI', 9)
-$statusBox.SetBounds(12, 12, 976, 96); $statusBox.TabStop = $false; $statusBox.Anchor = 'Top, Left, Right'
+$statusBox.SetBounds(12, 12, 976, 156); $statusBox.TabStop = $false; $statusBox.Anchor = 'Top, Left, Right'
 $control.Controls.Add($statusBox)
 
+# Screen for each MFD chart: Auto, None or one of the connected screens. Saved in settings.json.
+$script:screenCombos = @{}; $script:comboValues = @{ L = @(); R = @() }; $script:screensSig = $null; $script:fillingCombos = $false
+function Get-ScreenText($s) {
+  $tags = @($(if ($s.Bounds.Height -gt $s.Bounds.Width) { 'portrait' } else { 'landscape' })) + @($(if ($s.Primary) { 'primary' }))
+  '{0}  {1}x{2} at {3},{4}  ({5})' -f ($s.DeviceName -replace '^\\\\\.\\', ''), $s.Bounds.Width, $s.Bounds.Height, $s.Bounds.X, $s.Bounds.Y, ($tags -join ', ')
+}
+function Update-ScreenCombos([switch]$Force) {
+  $all = [System.Windows.Forms.Screen]::AllScreens
+  $sig = (($all | ForEach-Object { "$($_.DeviceName)=$(Get-BoundsKey $_)" }) -join ';') + '|' + (($script:screenSel.L, $script:screenSel.R | ForEach-Object { "$($_.mode),$($_.device),$($_.bounds)" }) -join '|')
+  if (-not $Force -and $sig -eq $script:screensSig) { return }
+  if (@($script:screenCombos.Values | Where-Object DroppedDown).Count) { return } # don't rebuild a list the user has open
+  $script:screensSig = $sig; $script:fillingCombos = $true
+  try {
+    foreach ($r in 'L', 'R') {
+      $c = $script:screenCombos[$r]; $sel = $script:screenSel[$r]
+      $vals = @(@{ mode = 'auto' }, @{ mode = 'none' }); $texts = @('Auto (portrait screens, left to right)', 'None (do not show)')
+      $index = if ($sel.mode -eq 'none') { 1 } else { 0 }
+      $found = if ($sel.mode -eq 'screen') { Find-Screen $sel } else { $null }
+      foreach ($s in $all) {
+        $vals += @{ mode = 'screen'; device = $s.DeviceName; bounds = (Get-BoundsKey $s) }; $texts += Get-ScreenText $s
+        if ($found -and $found.DeviceName -eq $s.DeviceName) { $index = $vals.Count - 1 }
+      }
+      if ($sel.mode -eq 'screen' -and -not $found) { $vals += $sel; $texts += "$($sel.device -replace '^\\\\\.\\', '')  (not connected)"; $index = $vals.Count - 1 }
+      $c.BeginUpdate(); $c.Items.Clear(); foreach ($x in $texts) { [void]$c.Items.Add($x) }; $c.SelectedIndex = $index; $c.EndUpdate()
+      $script:comboValues[$r] = $vals
+    }
+  } finally { $script:fillingCombos = $false }
+}
+function Set-ScreenChoice($role, [int]$index) {
+  if ($script:fillingCombos -or $index -lt 0) { return }
+  $new = $script:comboValues[$role][$index].Clone(); $other = if ($role -eq 'L') { 'R' } else { 'L' }
+  # Picking the screen the other chart uses swaps them.
+  $o = $script:screenSel[$other]
+  if ($new.mode -eq 'screen' -and $o.mode -eq 'screen' -and ($o.device -eq $new.device -or (Find-Screen $o).DeviceName -eq $new.device)) {
+    $script:screenSel[$other] = $script:screenSel[$role]
+  }
+  $script:screenSel[$role] = $new
+  Save-Setting 'screens' $script:screenSel
+  Update-ScreenCombos -Force; Invoke-Tick
+}
+# Shows each screen's name in its middle for a few seconds, to tell which is which.
+function Show-ScreenIds {
+  foreach ($s in [System.Windows.Forms.Screen]::AllScreens) {
+    $b = $s.Bounds; $w = [Math]::Min(460, $b.Width - 40); $h = 220
+    $f = New-Object System.Windows.Forms.Form
+    $f.FormBorderStyle = 'None'; $f.StartPosition = 'Manual'; $f.TopMost = $true; $f.ShowInTaskbar = $false; $f.BackColor = [System.Drawing.Color]::FromArgb(16, 40, 22)
+    $f.Bounds = New-Object System.Drawing.Rectangle([int]($b.X + ($b.Width - $w) / 2), [int]($b.Y + ($b.Height - $h) / 2), [int]$w, $h)
+    $role = @($script:forms.Keys | Where-Object { $script:forms[$_].Screen -eq $s.DeviceName } | ForEach-Object { $roles[$_].Name })
+    $l = New-Object System.Windows.Forms.Label
+    $l.Dock = 'Fill'; $l.TextAlign = 'MiddleCenter'; $l.ForeColor = [System.Drawing.Color]::FromArgb(140, 255, 150)
+    $l.Font = New-Object System.Drawing.Font('Segoe UI', 24, [System.Drawing.FontStyle]::Bold)
+    $l.Text = "$($s.DeviceName -replace '^\\\\\.\\', '')`n$($b.Width)x$($b.Height)" + $(if ($role) { "`n$($role -join ', ')" } else { '' })
+    $f.Controls.Add($l); $f.Show()
+    $tm = New-Object System.Windows.Forms.Timer
+    $tm.Interval = 4000; $tm.Tag = $f
+    $tm.Add_Tick({ param($sender) $sender.Stop(); $sender.Tag.Close(); $sender.Tag.Dispose(); $sender.Dispose() })
+    $l.Add_Click({ param($sender) $sender.FindForm().Hide() })
+    $tm.Start()
+  }
+}
+$x = 12
+foreach ($r in 'L', 'R') {
+  $lbl = New-Object System.Windows.Forms.Label
+  $lbl.Text = "$($roles[$r].Name) screen:"; $lbl.SetBounds($x, 178, 92, 24); $lbl.TextAlign = 'MiddleLeft'; $lbl.Font = New-Object System.Drawing.Font('Segoe UI', 9)
+  $combo = New-Object System.Windows.Forms.ComboBox
+  $combo.DropDownStyle = 'DropDownList'; $combo.SetBounds($x + 94, 179, 300, 24); $combo.Tag = $r; $combo.Font = $lbl.Font
+  $combo.Add_SelectedIndexChanged({ param($sender) Set-ScreenChoice $sender.Tag $sender.SelectedIndex })
+  if ($Left -or $Right) { $combo.Enabled = $false; $picTipScreens = New-Object System.Windows.Forms.ToolTip; $picTipScreens.SetToolTip($lbl, 'Set with -Left/-Right on the command line') }
+  $script:screenCombos[$r] = $combo
+  $control.Controls.Add($lbl); $control.Controls.Add($combo); $x += 406
+}
+$idBtn = New-Object System.Windows.Forms.Button
+$idBtn.Text = 'Identify screens'; $idBtn.SetBounds(844, 175, 144, 30); $idBtn.Anchor = 'Top, Right'; $idBtn.Add_Click({ Show-ScreenIds })
+$control.Controls.Add($idBtn)
+
 # Bezel button spacing (distance between neighbouring buttons as a fraction of the screen width; middle buttons stay put).
-$settingsFile = Join-Path $out 'settings.json'
 $script:spacing = 0.15
-try { $v = [double](Get-Content $settingsFile -Raw | ConvertFrom-Json).osbSpacing; if ($v -ge 0.08 -and $v -le 0.18) { $script:spacing = $v } } catch { }
+try { $v = [double](Read-Settings).osbSpacing; if ($v -ge 0.08 -and $v -le 0.18) { $script:spacing = $v } } catch { }
 $spacingLabel = New-Object System.Windows.Forms.Label
-$spacingLabel.SetBounds(12, 118, 300, 24); $spacingLabel.TextAlign = 'MiddleLeft'; $spacingLabel.Font = New-Object System.Drawing.Font('Segoe UI', 9)
+$spacingLabel.SetBounds(12, 214, 300, 24); $spacingLabel.TextAlign = 'MiddleLeft'; $spacingLabel.Font = New-Object System.Drawing.Font('Segoe UI', 9)
 function Show-Spacing { $spacingLabel.Text = 'Bezel button spacing: {0:0.000} ({1} px)' -f $script:spacing, [Math]::Round($script:spacing * 768) }
 function Set-Spacing([double]$v) {
   $script:spacing = [Math]::Round([Math]::Min(0.18, [Math]::Max(0.08, $v)), 3)
-  Set-Content $settingsFile (@{ osbSpacing = $script:spacing } | ConvertTo-Json -Compress) -NoNewline
+  Save-Setting 'osbSpacing' $script:spacing
   Show-Spacing
 }
 Show-Spacing
@@ -172,7 +303,7 @@ foreach ($b in @(
     @('Wider', { Set-Spacing ($script:spacing + 0.005) }),
     @('Default', { Set-Spacing 0.15 }))) {
   $btn = New-Object System.Windows.Forms.Button
-  $btn.Text = $b[0]; $btn.SetBounds($x, 115, 68, 30); $btn.Anchor = 'Top, Right'; $btn.Add_Click($b[1]); $control.Controls.Add($btn); $x += 72
+  $btn.Text = $b[0]; $btn.SetBounds($x, 211, 68, 30); $btn.Anchor = 'Top, Right'; $btn.Add_Click($b[1]); $control.Controls.Add($btn); $x += 72
 }
 $x = 12
 foreach ($b in @(
@@ -189,7 +320,7 @@ $control.Add_FormClosing({ if (-not $script:quitting -and $_.CloseReason -eq 'Us
 # Device keybinds: the active profile's bindings on each device's current jsN slot (from status.json written by the watcher).
 # One top-level tab per device, each with the chart image rendered by the watcher and the same bindings as a list.
 $deviceTabs = New-Object System.Windows.Forms.TabControl
-$deviceTabs.SetBounds(12, 156, 976, 692); $deviceTabs.Anchor = 'Top, Bottom, Left, Right'
+$deviceTabs.SetBounds(12, 252, 976, 596); $deviceTabs.Anchor = 'Top, Bottom, Left, Right'
 $control.Controls.Add($deviceTabs)
 $picTip = New-Object System.Windows.Forms.ToolTip
 function New-DevicePage($key, $title) {

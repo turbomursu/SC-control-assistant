@@ -121,7 +121,16 @@ The control inspector is kept under **Reference pages** (`/legacy/controls.html`
 
 Double-click **MFD Charts.cmd** to show button charts on the MFD1-L and MFD1-R
 screens. A small **MFD charts** window opens on the main screen. It shows live
-status and has Refresh images, Open folder, **Restart** and **Exit** buttons.
+status, including every jsN controller the game reports. Each one shows its device
+name, which chart it feeds and its number of bindings in the active profile. Slots
+the profile binds but the game did not report are marked as such. The window has Refresh images, Open folder, **Restart** and **Exit** buttons.
+The **MFD-L screen** and **MFD-R screen** lists choose the monitor for each chart:
+**Auto** (the portrait screens, left to right), **None** (don't show it) or any
+connected screen. Use them when the monitor setup changes. Choosing the screen the
+other chart is on swaps the two charts. **Identify screens** shows each screen's name
+on it for a few seconds. The choice is saved in `data\mfd-charts\settings.json`. A
+chosen screen is found again by its name and position, so it still works if Windows
+renumbers it or it moves. While it is disconnected, its chart is not shown.
 Its **Closer / Wider / Default** buttons adjust the spacing of the bezel button
 labels while you watch the MFDs. The middle button on each edge stays put. The
 value is saved in `data\mfd-charts\settings.json`: 0.15 of the screen width by
@@ -170,8 +179,9 @@ last session's log.
 
 Options are passed to the launcher, for example `"MFD Charts.cmd" -Swap`:
 
-- `-Swap` exchanges the left/right roles.
-- `-Left`/`-Right \\.\DISPLAYn` names the screens explicitly.
+- `-Swap` exchanges the left/right roles when both are on Auto.
+- `-Left`/`-Right \\.\DISPLAYn` names the screens explicitly; this overrides the
+  screens chosen in the window.
 - `-Align Top|Center|Bottom` sets the image alignment.
 - `-NotTopMost` stops the charts staying above other windows.
 - `-NoWatcher` shows the images without updating them.
