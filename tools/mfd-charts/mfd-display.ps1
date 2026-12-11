@@ -131,7 +131,7 @@ function New-ChartForm($role, $screen) {
 
 function Update-Image($entry, $png) {
   if (-not (Test-Path $png)) { return }
-  $stamp = (Get-Item $png).LastWriteTimeUtc.Ticks
+  $stamp = "$png|" + (Get-Item $png).LastWriteTimeUtc.Ticks # a new file or a switch to the other image
   if ($entry.Stamp -eq $stamp) { return }
   try {
     $ms = New-Object System.IO.MemoryStream(, [System.IO.File]::ReadAllBytes($png))
@@ -164,8 +164,15 @@ function Get-StatusText {
       @(foreach ($r in $roles.Keys) { $dev = if ($r -eq 'L') { 'mfd-l' } else { 'mfd-r' }; if ($s.mfds.$dev.slot -eq $c.slot) { $roles[$r].Name } })
     "$($c.slot): " + $(if ($c.device) { $c.device } else { 'not reported by the game' }) + $(if ($uses) { " ($($uses -join ', '))" } else { '' }) + "; $($c.bindings) bindings"
   }
+  $haul = if ($s -and $s.hauling) {
+    $h = $s.hauling
+    if ($h.error) { "Hauling planner: $($h.error)" } else {
+      $btn = if ($h.buttons.error) { "MFD buttons: $($h.buttons.error)" } elseif (@($h.buttons.connected).Count) { "MFD buttons read from $(@($h.buttons.connected) -join ', ')" } else { 'MFD buttons: no MFD found' }
+      "Hauling: $($h.contracts) contracts, $($h.stops) stops" + $(if ($h.ship) { ", $($h.ship)" } else { ', no ship chosen' }) + "; $btn"
+    }
+  }
   $watch = if ($NoWatcher) { 'Watcher disabled.' } elseif ($script:watcher -and -not $script:watcher.HasExited) { 'Watcher running.' } else { 'Watcher NOT running.' }
-  (@($game) + $lines + @($ctrl) + @($watch) + @($(if ($s) { $s.messages }))) -join "`n"
+  (@($game) + $lines + @($ctrl) + @($haul) + @($watch) + @($(if ($s) { $s.messages }))) -join "`n"
 }
 
 function Invoke-Tick {
@@ -178,7 +185,7 @@ function Invoke-Tick {
       if ($e.Pic.Image) { $e.Pic.Image.Dispose() }; $e.Form.Close(); $e.Form.Dispose(); $script:forms.Remove($r); $e = $null
     }
     if ($s -and -not $e) { $script:forms[$r] = New-ChartForm $r $s }
-    if ($script:forms[$r]) { Update-Image $script:forms[$r] $roles[$r].Png }
+    if ($script:forms[$r]) { Update-Image $script:forms[$r] (Get-RolePng $r) }
   }
   $off = { param($r) -not ($Left -or $Right) -and $script:screenSel[$r].mode -eq 'none' }
   $avail = ($roles.Keys | ForEach-Object { "$($roles[$_].Name) " + $(if ($script:forms[$_]) { 'shown' } elseif (& $off $_) { 'off' } else { 'display missing' }) }) -join ', '
@@ -193,6 +200,7 @@ function Invoke-Tick {
   if ($statusBox.Text -ne $text) { $statusBox.Text = $text }
   Update-ScreenCombos
   foreach ($d in $script:devicePages) { Update-DeviceList $s $d }
+  Update-HaulingUi
 }
 
 function Show-Control { $control.Show(); $control.WindowState = 'Normal'; $control.Activate() }
@@ -368,6 +376,411 @@ function Update-DeviceList($s, $d) {
   $d.List.EndUpdate()
 }
 
+# ---- Hauling planner (tools/hauling, run by the watcher) ----
+# The watcher plans the route from Game.log and renders hauling-l/r.png. This tab edits data/hauling/overrides.json
+# (ship, fixes, manual contracts), chooses what each MFD shows (view.json) and assigns MFD buttons (settings.json).
+$haulDir = Join-Path $app 'data\hauling'
+$overridesFile = Join-Path $haulDir 'overrides.json'; $shipsFile = Join-Path $haulDir 'ship-settings.json'; $planFile = Join-Path $haulDir 'plan.json'
+$viewFile = Join-Path $out 'view.json'; $assignFile = Join-Path $out 'assign.json'
+$devOf = @{ L = 'mfd-l'; R = 'mfd-r' }
+$haulActions = [ordered]@{ toggle = 'Show / hide hauling'; next = 'Next stop'; prev = 'Previous stop'; page = 'Stops / cargo page'
+  layerUp = 'Cargo layer up'; layerDown = 'Cargo layer down'; done = 'Mark stop done'; scan = 'Scan mobiGlas contract' }
+# JSON objects as ordered dictionaries (Windows PowerShell 5.1 has no -AsHashtable).
+function ConvertTo-Hash($o) {
+  if ($null -eq $o) { return $null }
+  if ($o -is [System.Management.Automation.PSCustomObject]) { $h = [ordered]@{}; foreach ($p in $o.PSObject.Properties) { $h[$p.Name] = ConvertTo-Hash $p.Value }; return $h }
+  if ($o -is [System.Collections.IEnumerable] -and $o -isnot [string]) { return , @(foreach ($x in $o) { ConvertTo-Hash $x }) }
+  $o
+}
+function Read-Json($file) { try { ConvertTo-Hash (Get-Content $file -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json) } catch { $null } }
+function Write-Json($file, $value) {
+  New-Item -ItemType Directory -Force (Split-Path $file) | Out-Null
+  [System.IO.File]::WriteAllText("$file.tmp", ($value | ConvertTo-Json -Depth 8), (New-Object System.Text.UTF8Encoding($false)))
+  Move-Item -Force "$file.tmp" $file
+}
+function Read-Overrides {
+  $o = Read-Json $overridesFile; if (-not $o) { $o = [ordered]@{} }
+  foreach ($k in 'hidden', 'done', 'manual') { $o[$k] = @($(if ($o[$k]) { $o[$k] })) }
+  foreach ($k in 'places', 'amounts') { if (-not $o[$k]) { $o[$k] = [ordered]@{} } }
+  foreach ($k in 'access', 'offGrid') { if (-not $o[$k]) { $o[$k] = [ordered]@{} } }
+  $o
+}
+function Format-Km($km) { if ($null -eq $km) { 'jump' } elseif ($km -ge 1e6) { '{0:0.#} Gm' -f ($km / 1e6) } elseif ($km -ge 1000) { '{0:0.#} Mm' -f ($km / 1000) } else { '{0:0} km' -f $km } }
+
+# What each MFD shows: the button chart or the hauling planner (view.json, shared with the MFD buttons).
+$script:viewCache = @{ Stamp = -1; View = $null }
+function Get-ViewData {
+  $st = if (Test-Path $viewFile) { (Get-Item $viewFile).LastWriteTimeUtc.Ticks } else { 0 }
+  if ($st -ne $script:viewCache.Stamp) { $script:viewCache = @{ Stamp = $st; View = (Read-Json $viewFile) } }
+  $script:viewCache.View
+}
+function Test-ShowsHauling($r) { $v = Get-ViewData; $d = if ($v) { $v[$devOf[$r]] } else { $null }; [bool]($d -and $d['page'] -in 'stops', 'cargo') }
+function Get-RolePng($r) { if (Test-ShowsHauling $r) { Join-Path $out "hauling-$($r.ToLower()).png" } else { $roles[$r].Png } }
+function Set-Shows($r, [bool]$hauling) {
+  $v = Read-Json $viewFile; if (-not $v) { $v = [ordered]@{} }
+  $d = $v[$devOf[$r]]; if (-not $d) { $d = [ordered]@{ page = 'chart'; stop = 0; layer = 0; last = 'stops' } }
+  if ($hauling -and $d['page'] -eq 'chart') { $d['page'] = $(if ($d['last'] -in 'stops', 'cargo') { $d['last'] } else { 'stops' }) }
+  elseif (-not $hauling -and $d['page'] -ne 'chart') { $d['last'] = $d['page']; $d['page'] = 'chart' }
+  $v[$devOf[$r]] = $d; Write-Json $viewFile $v
+}
+
+$haulPage = New-Object System.Windows.Forms.TabPage('Hauling')
+$null = $deviceTabs.Handle # Insert is ignored until the tab control has a window handle
+$deviceTabs.TabPages.Insert(0, $haulPage); $deviceTabs.SelectedIndex = 0
+$haulTop = New-Object System.Windows.Forms.Panel; $haulTop.Dock = 'Top'; $haulTop.Height = 72
+$uiFont = New-Object System.Drawing.Font('Segoe UI', 9)
+function New-Label($text, $x, $y, $w) { $l = New-Object System.Windows.Forms.Label; $l.Text = $text; $l.SetBounds($x, $y, $w, 24); $l.TextAlign = 'MiddleLeft'; $l.Font = $uiFont; $l }
+$haulTop.Controls.Add((New-Label 'Ship:' 6 8 40))
+$shipCombo = New-Object System.Windows.Forms.ComboBox
+$shipCombo.SetBounds(48, 9, 290, 24); $shipCombo.Font = $uiFont; $shipCombo.DropDownStyle = 'DropDown'; $shipCombo.AutoCompleteMode = 'SuggestAppend'; $shipCombo.AutoCompleteSource = 'ListItems'; $shipCombo.MaxDropDownItems = 24
+$haulTop.Controls.Add($shipCombo)
+$accessButton = New-Object System.Windows.Forms.Button
+$accessButton.Text = 'Cargo access / off grid...'; $accessButton.SetBounds(346, 7, 180, 28); $accessButton.Font = $uiFont; $accessButton.Add_Click({ Show-AccessDialog })
+$picTip.SetToolTip($accessButton, 'Which sides of each cargo grid are open: doors at the front, rear or sides, or an external grid')
+$haulTop.Controls.Add($accessButton)
+$haulSummary = New-Label '' 536 8 422; $haulSummary.Anchor = 'Top, Left, Right'; $haulTop.Controls.Add($haulSummary)
+$script:showCombos = @{}; $x = 6
+foreach ($r in 'L', 'R') {
+  $haulTop.Controls.Add((New-Label "$($roles[$r].Name) shows:" $x 40 96))
+  $c = New-Object System.Windows.Forms.ComboBox
+  $c.SetBounds($x + 98, 41, 170, 24); $c.Font = $uiFont; $c.DropDownStyle = 'DropDownList'; $c.Tag = $r; [void]$c.Items.AddRange(@('Button chart', 'Hauling planner'))
+  $c.Add_SelectedIndexChanged({ param($sender) if (-not $script:fillingHaul) { Set-Shows $sender.Tag ($sender.SelectedIndex -eq 1); $script:viewCache.Stamp = -1 } })
+  $script:showCombos[$r] = $c; $haulTop.Controls.Add($c); $x += 290
+}
+$haulTop.Controls.Add((New-Label 'An MFD button assigned to "Show / hide hauling" switches it too.' 586 40 380))
+
+$haulTabs = New-Object System.Windows.Forms.TabControl; $haulTabs.Dock = 'Fill'
+$contractsPage = New-Object System.Windows.Forms.TabPage('Contracts'); $buttonsPage = New-Object System.Windows.Forms.TabPage('MFD buttons'); $previewPage = New-Object System.Windows.Forms.TabPage('Preview')
+$haulTabs.TabPages.AddRange(@($contractsPage, $buttonsPage, $previewPage))
+$haulPage.Controls.Add($haulTabs); $haulPage.Controls.Add($haulTop)
+
+# Contracts: one row per delivery, from the watcher's plan.json.
+$jobList = New-Object System.Windows.Forms.ListView
+$jobList.View = 'Details'; $jobList.FullRowSelect = $true; $jobList.GridLines = $true; $jobList.HideSelection = $false; $jobList.MultiSelect = $false; $jobList.Dock = 'Fill'; $jobList.Font = $uiFont
+foreach ($c in @(@('Contract', 230), @('Cargo', 150), @('SCU', 50), @('Pickup', 170), @('Drop-off', 170), @('Status', 150))) { $jobList.Columns.Add($c[0], $c[1]) | Out-Null }
+$jobList.Add_DoubleClick({ Edit-Job })
+$jobButtons = New-Object System.Windows.Forms.FlowLayoutPanel; $jobButtons.Dock = 'Bottom'; $jobButtons.Height = 38; $jobButtons.Padding = New-Object System.Windows.Forms.Padding(2, 4, 2, 2)
+$contractsPage.Controls.Add($jobList); $contractsPage.Controls.Add($jobButtons)
+function Get-SelectedJob { if ($jobList.SelectedItems.Count) { $jobList.SelectedItems[0].Tag } else { $null } }
+$script:planStamp = $null; $script:plan = $null
+function Update-Hauling([switch]$Force) {
+  $st = if (Test-Path $planFile) { (Get-Item $planFile).LastWriteTimeUtc.Ticks } else { 0 }
+  if (-not $Force -and $st -eq $script:planStamp) { return }
+  $script:planStamp = $st
+  $p = try { Get-Content $planFile -Raw -Encoding UTF8 | ConvertFrom-Json } catch { $null }
+  $script:plan = $p
+  $sel = Get-SelectedJob
+  $jobList.BeginUpdate(); $jobList.Items.Clear()
+  if ($p) {
+    foreach ($j in $p.jobs.PSObject.Properties) {
+      $v = $j.Value
+      $status = if ($v.done) { 'Done (marked)' } elseif ($v.pickedUp) { 'On board' } else { 'To pick up' }
+      if ($null -eq $v.scu) { $status += '; SCU unknown' } elseif ($v.scanned) { $status += '; scanned' }
+      if ($v.manual) { $status += '; manual' }
+      $it = New-Object System.Windows.Forms.ListViewItem([string]$v.title)
+      foreach ($t in @($v.cargo, $(if ($null -eq $v.scu) { '?' } else { $v.scu }), $(if ($v.pickedUp) { '(on board)' } else { $v.from }), $v.to, $status)) { $it.SubItems.Add([string]$t) | Out-Null }
+      $it.Tag = @{ Id = $j.Name; Job = $v }
+      if ($v.done) { $it.ForeColor = [System.Drawing.Color]::Gray }
+      $jobList.Items.Add($it) | Out-Null
+      if ($sel -and $sel.Id -eq $j.Name) { $it.Selected = $true }
+    }
+  }
+  $jobList.EndUpdate()
+  $haulSummary.Text = if (-not $p) { 'Waiting for the planner...' } elseif (-not @($p.stops).Count) { 'No active hauling contracts in Game.log.' } else {
+    "$(@($p.contracts).Count) contracts, $(@($p.stops).Count) stops, $(Format-Km $p.totalKm)" + $(if ($p.ship -and $p.ship.offGrid) { ", +$($p.ship.offGrid.scu) SCU off grid" } else { '' }) + $(if (-not $p.exact) { ' (approximate order)' } else { '' }) + $(if (@($p.flags).Count) { "; $(@($p.flags).Count) warnings" } else { '' }) }
+}
+
+# Place and cargo names for the edit dialogs (from the planner's wiki cache).
+$script:placeNames = $null; $script:cargoNames = $null
+function Get-Names($file) { try { @((Get-Content $file -Raw -Encoding UTF8 | ConvertFrom-Json).data | ForEach-Object { if ($_ -is [string]) { $_ } else { $_.name } } | Sort-Object -Unique) } catch { @() } }
+function Show-JobDialog($title, $job, [switch]$Manual) {
+  if (-not $script:placeNames) { $script:placeNames = Get-Names (Join-Path $haulDir 'places.json'); $script:cargoNames = Get-Names (Join-Path $haulDir 'commodities.json') }
+  $f = New-Object System.Windows.Forms.Form
+  $f.Text = $title; $f.FormBorderStyle = 'FixedDialog'; $f.MaximizeBox = $false; $f.MinimizeBox = $false; $f.StartPosition = 'CenterParent'; $f.ClientSize = New-Object System.Drawing.Size(470, 232); $f.Font = $uiFont
+  $fields = [ordered]@{}; $y = 12
+  $rows = @(@('title', 'Contract', $false), @('cargo', 'Cargo', $true), @('scu', 'SCU', $false), @('from', 'Pickup', $true), @('to', 'Drop-off', $true))
+  foreach ($row in $rows) {
+    if ($row[0] -eq 'title' -and -not $Manual) { continue }
+    $f.Controls.Add((New-Label $row[1] 12 $y 80))
+    $c = if ($row[2]) { New-Object System.Windows.Forms.ComboBox } else { New-Object System.Windows.Forms.TextBox }
+    $c.SetBounds(96, $y, 360, 24)
+    if ($row[2]) {
+      $c.DropDownStyle = 'DropDown'; $c.AutoCompleteMode = 'SuggestAppend'; $c.AutoCompleteSource = 'CustomSource'
+      $src = New-Object System.Windows.Forms.AutoCompleteStringCollection
+      $src.AddRange([string[]]$(if ($row[0] -eq 'cargo') { $script:cargoNames } else { $script:placeNames })); $c.AutoCompleteCustomSource = $src
+    }
+    $c.Text = [string]$job[$row[0]]; $fields[$row[0]] = $c; $f.Controls.Add($c); $y += 32
+  }
+  if (-not $Manual -and $job.onBoard) { $fields.from.Enabled = $false; $fields.from.Text = '(on board)' }
+  $ok = New-Object System.Windows.Forms.Button; $ok.Text = 'OK'; $ok.DialogResult = 'OK'; $ok.SetBounds(296, $y + 8, 76, 28)
+  $cancel = New-Object System.Windows.Forms.Button; $cancel.Text = 'Cancel'; $cancel.DialogResult = 'Cancel'; $cancel.SetBounds(380, $y + 8, 76, 28)
+  $f.Controls.AddRange(@($ok, $cancel)); $f.AcceptButton = $ok; $f.CancelButton = $cancel; $f.ClientSize = New-Object System.Drawing.Size(470, ($y + 48))
+  $result = $null
+  if ($f.ShowDialog($control) -eq 'OK') {
+    $result = @{}; foreach ($k in $fields.Keys) { $result[$k] = $fields[$k].Text.Trim() }
+    if ($result.scu -and $result.scu -notmatch '^\d+$') { [System.Windows.Forms.MessageBox]::Show('SCU must be a whole number.', 'Hauling') | Out-Null; $result = $null }
+  }
+  $f.Dispose(); $result
+}
+function Save-Overrides($o) { Write-Json $overridesFile $o; $script:planStamp = $null }
+function Edit-Job {
+  $sel = Get-SelectedJob; if (-not $sel) { return }
+  $j = $sel.Job; $o = Read-Overrides
+  if ($j.manual) {
+    $m = @($o.manual | Where-Object { $_.id -eq $j.manual })[0]; if (-not $m) { return }
+    $r = Show-JobDialog 'Edit manual contract' @{ title = $m.title; cargo = $m.cargo; scu = $m.scu; from = $m.from; to = $m.to } -Manual; if (-not $r) { return }
+    foreach ($k in 'title', 'cargo', 'from', 'to') { $m[$k] = $r[$k] }; $m['scu'] = $(if ($r.scu) { [int]$r.scu } else { $null })
+    Save-Overrides $o; return
+  }
+  $r = Show-JobDialog "Fix: $($j.title)" @{ cargo = $j.cargo; scu = $j.scu; from = $j.from; to = $j.to; onBoard = $j.pickedUp }; if (-not $r) { return }
+  if ($r.cargo -ne [string]$j.cargo -or $r.scu -ne [string]$j.scu) {
+    $a = [ordered]@{}; if ($r.scu) { $a['scu'] = [int]$r.scu }; if ($r.cargo) { $a['cargo'] = $r.cargo }
+    if ($a.Count) { $o.amounts[$sel.Id] = $a } else { $o.amounts.Remove($sel.Id) }
+  }
+  if ($r.to -ne [string]$j.to) { if ($r.to) { $o.places[$sel.Id] = $r.to } else { $o.places.Remove($sel.Id) } }
+  if (-not $j.pickedUp -and $j.pickup -and $r.from -ne [string]$j.from) { if ($r.from) { $o.places[$j.pickup] = $r.from } else { $o.places.Remove($j.pickup) } }
+  Save-Overrides $o
+}
+foreach ($b in @(
+    @('Edit / fix...', { Edit-Job }),
+    @('Mark done / not done', { $sel = Get-SelectedJob; if ($sel) { $o = Read-Overrides; if ($o.done -contains $sel.Id) { $o.done = @($o.done | Where-Object { $_ -ne $sel.Id }) } else { $o.done = @($o.done) + $sel.Id }; Save-Overrides $o } }),
+    @('Hide contract', { $sel = Get-SelectedJob; if ($sel -and $sel.Job.mission) { $o = Read-Overrides; $o.hidden = @($o.hidden) + $sel.Job.mission; Save-Overrides $o } }),
+    @('Show hidden', { $o = Read-Overrides; $o.hidden = @(); Save-Overrides $o }),
+    @('Add contract...', {
+        $r = Show-JobDialog 'Add a contract by hand' @{} -Manual
+        if ($r -and $r.to) { $o = Read-Overrides; $o.manual = @($o.manual) + [ordered]@{ id = [guid]::NewGuid().ToString('n').Substring(0, 8); title = $(if ($r.title) { $r.title } else { 'Manual' }); cargo = $r.cargo; scu = $(if ($r.scu) { [int]$r.scu } else { $null }); from = $r.from; to = $r.to }; Save-Overrides $o }
+      }),
+    @('Delete manual', { $sel = Get-SelectedJob; if ($sel -and $sel.Job.manual) { $o = Read-Overrides; $o.manual = @($o.manual | Where-Object { $_.id -ne $sel.Job.manual }); Save-Overrides $o } }),
+    @('Clear all fixes', { if ([System.Windows.Forms.MessageBox]::Show('Remove all manual fixes, done marks, hidden contracts and manual contracts? The ship choice stays.', 'Hauling', 'OKCancel') -eq 'OK') { $o = Read-Overrides; foreach ($k in 'hidden', 'done', 'manual') { $o[$k] = @() }; foreach ($k in 'places', 'amounts') { $o[$k] = [ordered]@{} }; Save-Overrides $o } }))) {
+  $btn = New-Object System.Windows.Forms.Button; $btn.Text = $b[0]; $btn.AutoSize = $true; $btn.Height = 28; $btn.Font = $uiFont; $btn.Add_Click($b[1]); $jobButtons.Controls.Add($btn)
+}
+
+# Ship choice: saved in overrides.json; the ship sets the capacity and the cargo grids. Cargo access and off grid: ship-settings.json.
+$script:fillingHaul = $false; $script:ships = @()
+function Update-ShipList {
+  if ($script:ships.Count) { return }
+  $script:ships = @(try { (Get-Content (Join-Path $haulDir 'cargo-ships.json') -Raw -Encoding UTF8 | ConvertFrom-Json).data } catch { })
+  if (-not $script:ships.Count) { return }
+  $o = Read-Overrides; $script:fillingHaul = $true
+  try {
+    $shipCombo.BeginUpdate(); $shipCombo.Items.Clear(); [void]$shipCombo.Items.Add('(none: no loading plan)')
+    foreach ($s in $script:ships) { [void]$shipCombo.Items.Add("$($s.name) ($($s.capacity) SCU)") }
+    $shipCombo.EndUpdate()
+    $i = [Array]::FindIndex([object[]]$script:ships, [Predicate[object]] { param($s) $s.slug -eq $o.ship })
+    $shipCombo.SelectedIndex = $i + 1
+  } finally { $script:fillingHaul = $false }
+}
+function Set-Ship {
+  if ($script:fillingHaul -or $shipCombo.SelectedIndex -lt 0) { return }
+  $o = Read-Overrides; $slug = if ($shipCombo.SelectedIndex -gt 0) { $script:ships[$shipCombo.SelectedIndex - 1].slug } else { $null }
+  if ($o.ship -ne $slug) { $o.ship = $slug; Save-Overrides $o }
+}
+$shipCombo.Add_SelectedIndexChanged({ Set-Ship })
+$shipCombo.Add_Leave({ $i = $shipCombo.FindString($shipCombo.Text); if ($i -ge 0 -and $i -ne $shipCombo.SelectedIndex) { $shipCombo.SelectedIndex = $i } })
+# Open sides of each cargo grid of the chosen ship. The API has no door data; external grids start open on every side,
+# enclosed ones at the rear. Saved per ship as overrides.access[slug] = one "front,rear,..." list per grid.
+$faceNames = [ordered]@{ front = 'Front'; rear = 'Rear'; left = 'Left'; right = 'Right'; top = 'Top' }
+# Per-ship settings kept for good in ship-settings.json: { slug: { access: ["front,rear", ...], offGrid: { "32": 2, "4": 3 } } }.
+# Older versions kept them in overrides.json under access / offGrid; those are read when ship-settings.json has nothing.
+$offSizes = @(1, 2, 4, 8, 16, 24, 32)
+function Get-ShipSettings($slug) {
+  $all = Read-Json $shipsFile; $s = if ($all -and $all[$slug]) { $all[$slug] } else { [ordered]@{} }
+  $o = Read-Overrides
+  if (-not $s['access'] -and $o.access[$slug]) { $s['access'] = @($o.access[$slug]) }
+  if (-not $s.Contains('offGrid') -and $o.offGrid[$slug]) {
+    $old = $o.offGrid[$slug]; $counts = [ordered]@{}
+    if ($old.Contains('scu')) { # { scu, maxBox }: that many SCU in boxes up to maxBox
+      $left = [int]$old['scu']; foreach ($b in ($offSizes | Where-Object { $_ -le [int]$old['maxBox'] } | Sort-Object -Descending)) { $n = [Math]::Floor($left / $b); if ($n) { $counts["$b"] = $n; $left -= $n * $b } }
+    } else { $counts = $old }
+    $s['offGrid'] = $counts
+  }
+  $s
+}
+function Save-ShipSettings($slug, $access, $offGrid) {
+  $all = Read-Json $shipsFile; if (-not $all) { $all = [ordered]@{} }
+  $all[$slug] = [ordered]@{ access = [string[]]@($access); offGrid = $offGrid }
+  Write-Json $shipsFile $all
+  $o = Read-Overrides; $o.access.Remove($slug); $o.offGrid.Remove($slug); Save-Overrides $o # moved to ship-settings.json
+}
+function Format-OffGrid($counts) {
+  $parts = foreach ($b in ($offSizes | Sort-Object -Descending)) { $n = [int]$counts["$b"]; if ($n -gt 0) { "${n}x$b" } }
+  if ($parts) { ($parts -join ' + ') + " = $(($offSizes | ForEach-Object { [int]$counts["$_"] * $_ } | Measure-Object -Sum).Sum) SCU" } else { 'none' }
+}
+function Get-GridAccess($grid, $chosen) {
+  $list = @("$chosen" -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $faceNames.Contains($_) })
+  if ($list.Count) { $list } elseif ($grid.external) { @($faceNames.Keys) } else { @('rear') }
+}
+function Show-AccessDialog {
+  $o = Read-Overrides
+  $ship = $script:ships | Where-Object { $_.slug -eq $o.ship } | Select-Object -First 1
+  if (-not $ship) { [System.Windows.Forms.MessageBox]::Show('Choose your ship first.', 'Cargo access') | Out-Null; return }
+  $settings = Get-ShipSettings $ship.slug
+  $saved = @($(if ($settings['access']) { $settings['access'] }))
+  $f = New-Object System.Windows.Forms.Form
+  $f.Text = "Cargo access: $($ship.name)"; $f.FormBorderStyle = 'FixedDialog'; $f.MaximizeBox = $false; $f.MinimizeBox = $false; $f.StartPosition = 'CenterParent'; $f.Font = $uiFont
+  $grids = @($ship.grids)
+  $info = New-Label 'Tick the open sides of each grid: doors at the front, rear or sides, and Top for a grid loaded from above. An external grid (Raft, Hull) is open on every side. Cargo for later stops is placed furthest from every open side. Front is towards the nose.' 12 8 600
+  $info.Height = 52; $info.TextAlign = 'TopLeft'; $f.Controls.Add($info)
+  $panel = New-Object System.Windows.Forms.Panel; $panel.AutoScroll = $true; $panel.SetBounds(12, 64, 610, [Math]::Min(420, 30 * $grids.Count + 8))
+  $f.Controls.Add($panel)
+  $boxes = @()
+  for ($i = 0; $i -lt $grids.Count; $i++) {
+    $g = $grids[$i]; $y = 4 + 30 * $i
+    $text = "Grid {0}: {1}x{2}x{3}, {4} SCU, max {5}{6}" -f ($i + 1), $g.w, $g.h, $g.l, $g.scu, $g.maxBox, $(if ($g.external) { ', external' } else { '' })
+    $panel.Controls.Add((New-Label $text 0 $y 250))
+    $open = Get-GridAccess $g $(if ($i -lt $saved.Count) { $saved[$i] } else { '' })
+    $row = [ordered]@{}; $x = 254
+    foreach ($k in $faceNames.Keys) {
+      $c = New-Object System.Windows.Forms.CheckBox; $c.Text = $faceNames[$k]; $c.SetBounds($x, $y, 64, 24); $c.Checked = $open -contains $k
+      $panel.Controls.Add($c); $row[$k] = $c; $x += 66
+    }
+    $boxes += , $row
+  }
+  # Overloading: box spots outside the grids (cabin, ramp), used once the grids are full. Kept per ship; add to them as you learn what fits.
+  $y = $panel.Bottom + 10
+  $cur = $settings['offGrid']; if (-not $cur) { $cur = @{} }
+  $offInfo = New-Label 'Off grid (overload): how many boxes of each size fit outside the grids (cabin, ramp). A spot also takes smaller boxes that add up to it. Saved for this ship; add to it as you find more room.' 12 $y 610
+  $offInfo.Height = 36; $offInfo.TextAlign = 'TopLeft'; $f.Controls.Add($offInfo)
+  $y += 40; $x = 12; $offBoxes = [ordered]@{}
+  foreach ($b in $offSizes) {
+    $f.Controls.Add((New-Label "$b SCU" $x ($y + 2) 46))
+    $n = New-Object System.Windows.Forms.NumericUpDown; $n.SetBounds(($x + 46), $y, 40, 24); $n.Maximum = 99; $n.Value = [Math]::Min(99, [int]$cur["$b"])
+    $f.Controls.Add($n); $offBoxes["$b"] = $n; $x += 90
+  }
+  $y += 30
+  $offNote = New-Label '' 12 $y 610; $f.Controls.Add($offNote)
+  # A ship with an external grid (open on every side) cannot be overloaded.
+  $checkOverload = {
+    $ext = @($boxes | Where-Object { $row = $_; @($faceNames.Keys | Where-Object { $row[$_].Checked }).Count -eq $faceNames.Count }).Count -gt 0
+    foreach ($n in $offBoxes.Values) { $n.Enabled = -not $ext }
+    $total = ($offBoxes.Keys | ForEach-Object { [int]$offBoxes[$_].Value * [int]$_ } | Measure-Object -Sum).Sum
+    $offNote.Text = if ($ext) { 'Not possible: this ship has an external grid (open on every side). The saved spots are kept.' } else { "Off grid: $total SCU on top of the grids' $($ship.capacity) SCU." }
+    $offNote.ForeColor = if ($ext) { [System.Drawing.Color]::FromArgb(170, 80, 0) } else { [System.Drawing.SystemColors]::ControlText }
+  }.GetNewClosure()
+  foreach ($row in $boxes) { foreach ($c in $row.Values) { $c.Add_CheckedChanged($checkOverload) } }
+  foreach ($n in $offBoxes.Values) { $n.Add_ValueChanged($checkOverload) }
+  & $checkOverload
+  $y += 34
+  $same = New-Object System.Windows.Forms.Button; $same.Text = 'Same as grid 1 for all'; $same.SetBounds(12, $y, 160, 28)
+  $same.Add_Click({ foreach ($row in $boxes) { foreach ($k in $faceNames.Keys) { $row[$k].Checked = $boxes[0][$k].Checked } } }.GetNewClosure())
+  $reset = New-Object System.Windows.Forms.Button; $reset.Text = 'Defaults'; $reset.SetBounds(178, $y, 90, 28)
+  $reset.Add_Click({ for ($i = 0; $i -lt $grids.Count; $i++) { $d = Get-GridAccess $grids[$i] ''; foreach ($k in $faceNames.Keys) { $boxes[$i][$k].Checked = $d -contains $k } } }.GetNewClosure())
+  $ok = New-Object System.Windows.Forms.Button; $ok.Text = 'OK'; $ok.DialogResult = 'OK'; $ok.SetBounds(464, $y, 76, 28)
+  $cancel = New-Object System.Windows.Forms.Button; $cancel.Text = 'Cancel'; $cancel.DialogResult = 'Cancel'; $cancel.SetBounds(546, $y, 76, 28)
+  $f.Controls.AddRange(@($same, $reset, $ok, $cancel)); $f.AcceptButton = $ok; $f.CancelButton = $cancel
+  $f.ClientSize = New-Object System.Drawing.Size(650, ($y + 40))
+  if ($f.ShowDialog($control) -eq 'OK') {
+    $list = foreach ($row in $boxes) { (@($faceNames.Keys | Where-Object { $row[$_].Checked }) -join ',') }
+    if (@($list | Where-Object { -not $_ }).Count) { [System.Windows.Forms.MessageBox]::Show('A grid with no open side uses its default (rear, or every side if external).', 'Cargo access') | Out-Null }
+    $counts = [ordered]@{}; foreach ($k in $offBoxes.Keys) { if ($offBoxes[$k].Value -gt 0) { $counts[$k] = [int]$offBoxes[$k].Value } }
+    Save-ShipSettings $ship.slug $list $counts
+  }
+  $f.Dispose()
+}
+
+# MFD buttons: click an action, then press the MFD button to use for it (the watcher catches the press).
+$script:assignButtons = @{}; $script:assigning = $null
+$y = 10
+$buttonsPage.Controls.Add((New-Label 'Action' 10 $y 190)); $buttonsPage.Controls.Add((New-Label 'MFD-L' 210 $y 200)); $buttonsPage.Controls.Add((New-Label 'MFD-R' 480 $y 200)); $y += 28
+foreach ($a in $haulActions.Keys) {
+  $buttonsPage.Controls.Add((New-Label $haulActions[$a] 10 $y 190)); $x = 210
+  foreach ($r in 'L', 'R') {
+    $b = New-Object System.Windows.Forms.Button; $b.SetBounds($x, $y, 220, 28); $b.Font = $uiFont; $b.Tag = @{ Dev = $devOf[$r]; Action = $a }
+    $b.Add_Click({ param($sender) Start-Assign $sender.Tag.Dev $sender.Tag.Action })
+    $clear = New-Object System.Windows.Forms.Button; $clear.SetBounds($x + 224, $y, 28, 28); $clear.Text = 'x'; $clear.Font = $uiFont; $clear.Tag = $b.Tag
+    $clear.Add_Click({ param($sender) Set-HaulButton $sender.Tag.Dev $sender.Tag.Action $null })
+    $picTip.SetToolTip($clear, 'Remove this button')
+    $buttonsPage.Controls.Add($b); $buttonsPage.Controls.Add($clear); $script:assignButtons["$($devOf[$r])|$a"] = $b; $x += 270
+  }
+  if ($a -eq 'scan') {
+    # Reads the screen from here too: counts down so you can switch to the game with the contract open in the mobiGlas.
+    $scanNow = New-Object System.Windows.Forms.Button; $scanNow.Text = 'Scan now (in 3 s)'; $scanNow.SetBounds($x + 10, $y, 150, 28); $scanNow.Font = $uiFont
+    $scanNow.Add_Click({ Start-ScanCountdown })
+    $picTip.SetToolTip($scanNow, 'Switch to the game with the contract open in the mobiGlas; the screen is read after 3 seconds')
+    $buttonsPage.Controls.Add($scanNow)
+  }
+  $y += 32
+}
+$assignNote = New-Label 'Click a box, then press the MFD button you want for that action. A button that is also bound in your game profile acts in the game too.' 10 ($y + 6) 900
+$assignNote.Height = 40; $assignNote.TextAlign = 'TopLeft'; $assignNote.Anchor = 'Top, Left, Right'
+$buttonsPage.Controls.Add($assignNote)
+$scanResult = New-Label '' 10 ($y + 50) 900; $scanResult.Anchor = 'Top, Left, Right'; $scanResult.Font = New-Object System.Drawing.Font('Segoe UI', 9, [System.Drawing.FontStyle]::Bold)
+$buttonsPage.Controls.Add($scanResult)
+$script:scanCount = 0
+$scanTimer = New-Object System.Windows.Forms.Timer; $scanTimer.Interval = 1000
+$scanTimer.Add_Tick({
+    $script:scanCount--
+    if ($script:scanCount -gt 0) { $scanNow.Text = "Scanning in $($script:scanCount) s..."; return }
+    $scanTimer.Stop(); $scanNow.Text = 'Scan now (in 3 s)'; $scanNow.Enabled = $true
+    Set-Content (Join-Path $out 'scan.flag') '' -NoNewline
+    $scanResult.Text = 'Reading the screen...'
+  })
+function Start-ScanCountdown {
+  if ($NoWatcher) { $scanResult.Text = 'The watcher is off (-NoWatcher); nothing can read the screen.'; return }
+  $script:scanCount = 3; $scanNow.Enabled = $false; $scanNow.Text = 'Scanning in 3 s...'; $scanTimer.Start()
+}
+function Update-ScanResult {
+  $s = Read-Status
+  $m = if ($s -and $s.hauling -and $s.hauling.message) { $s.hauling.message } else { $null }
+  if ($m -and $scanResult.Text -ne "Last: $($m.text)" -and $m.text -notmatch '^Stop \d') { $scanResult.Text = "Last: $($m.text)" }
+}
+function Get-HaulButtons { $h = ConvertTo-Hash (Read-Settings).haulingButtons; if (-not $h) { $h = [ordered]@{} }; foreach ($d in 'mfd-l', 'mfd-r') { if (-not $h[$d]) { $h[$d] = [ordered]@{} } }; $h }
+function Set-HaulButton($dev, $action, $token) {
+  $h = Get-HaulButtons
+  if ($token) { foreach ($k in @($h[$dev].Keys)) { if ($h[$dev][$k] -eq $token) { $h[$dev].Remove($k) } }; $h[$dev][$action] = $token } else { $h[$dev].Remove($action) }
+  Save-Setting 'haulingButtons' $h; Update-AssignButtons
+}
+function Update-AssignButtons {
+  $h = Get-HaulButtons; $s = Read-Status
+  foreach ($k in $script:assignButtons.Keys) {
+    $b = $script:assignButtons[$k]; $dev = $b.Tag.Dev; $t = $h[$dev][$b.Tag.Action]
+    if ($script:assigning -and $script:assigning.Key -eq $k) { $b.Text = 'Press an MFD button... (click to cancel)'; $b.BackColor = [System.Drawing.Color]::FromArgb(255, 236, 160); continue }
+    $spot = if ($t -and $s -and $s.buttonSpots -and $s.buttonSpots.$dev) { $s.buttonSpots.$dev.$t } else { $null }
+    $bound = $t -and $s -and $s.boundButtons -and (@($s.boundButtons.$dev) -contains $t)
+    $b.Text = if ($t) { "$t" + $(if ($spot) { " ($spot)" } else { '' }) + $(if ($bound) { ' - bound in game!' } else { '' }) } else { 'Not set (click to assign)' }
+    $b.BackColor = if ($bound) { [System.Drawing.Color]::FromArgb(255, 214, 190) } else { [System.Drawing.SystemColors]::Control }
+    $b.UseVisualStyleBackColor = -not $bound
+  }
+}
+function Start-Assign($dev, $action) {
+  $key = "$dev|$action"
+  if ($script:assigning -and $script:assigning.Key -eq $key) { $script:assigning = $null; Remove-Item $assignFile -ErrorAction SilentlyContinue; Update-AssignButtons; return }
+  $script:assigning = @{ Key = $key; Dev = $dev; Action = $action; Until = (Get-Date).AddSeconds(30) }
+  Write-Json $assignFile ([ordered]@{ dev = $dev; action = $action })
+  Update-AssignButtons
+}
+function Test-Assign {
+  if (-not $script:assigning) { return }
+  $a = Read-Json $assignFile
+  if ($a -and $a['button'] -and $a['dev'] -eq $script:assigning.Dev) {
+    $x = $script:assigning; $script:assigning = $null; Remove-Item $assignFile -ErrorAction SilentlyContinue
+    Set-HaulButton $x.Dev $x.Action $a['button']
+  } elseif ((Get-Date) -gt $script:assigning.Until -or -not (Test-Path $assignFile)) {
+    $script:assigning = $null; Remove-Item $assignFile -ErrorAction SilentlyContinue; Update-AssignButtons
+  }
+}
+Remove-Item $assignFile -ErrorAction SilentlyContinue
+
+# Preview: both MFDs' hauling pages as the watcher rendered them.
+$previewGrid = New-Object System.Windows.Forms.TableLayoutPanel; $previewGrid.Dock = 'Fill'; $previewGrid.ColumnCount = 2; $previewGrid.RowCount = 1
+[void]$previewGrid.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle('Percent', 50))); [void]$previewGrid.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle('Percent', 50)))
+$previewPage.Controls.Add($previewGrid)
+$script:haulPreviews = foreach ($r in 'L', 'R') {
+  $pic = New-Object System.Windows.Forms.PictureBox; $pic.Dock = 'Fill'; $pic.SizeMode = 'Zoom'; $pic.BackColor = 'Black'
+  $msg = New-Object System.Windows.Forms.Label; $msg.Text = "Waiting for the $($roles[$r].Name) hauling page..."; $msg.Dock = 'Fill'; $msg.TextAlign = 'MiddleCenter'
+  $cell = New-Object System.Windows.Forms.Panel; $cell.Dock = 'Fill'; $cell.Controls.Add($msg); $cell.Controls.Add($pic); $previewGrid.Controls.Add($cell)
+  @{ Entry = @{ Pic = $pic; Msg = $msg; Stamp = $null }; Png = (Join-Path $out "hauling-$($r.ToLower()).png") }
+}
+function Update-HaulingUi {
+  Update-ShipList; Update-Hauling
+  if (-not (@($script:showCombos.Values) | Where-Object DroppedDown)) {
+    $script:fillingHaul = $true
+    try { foreach ($r in 'L', 'R') { $i = $(if (Test-ShowsHauling $r) { 1 } else { 0 }); if ($script:showCombos[$r].SelectedIndex -ne $i) { $script:showCombos[$r].SelectedIndex = $i } } } finally { $script:fillingHaul = $false }
+  }
+  if (-not $script:assigning) { Update-AssignButtons }
+  Update-ScanResult
+}
+
 $tray = New-Object System.Windows.Forms.NotifyIcon
 $tray.Icon = [System.Drawing.SystemIcons]::Application; $tray.Text = 'MFD charts'; $tray.Visible = $true
 $menu = New-Object System.Windows.Forms.ContextMenuStrip
@@ -387,7 +800,13 @@ $timer.Add_Tick({ Invoke-Tick })
 # Fast check for re-rendered images, so spacing changes show up quickly.
 $imageTimer = New-Object System.Windows.Forms.Timer
 $imageTimer.Interval = 400
-$imageTimer.Add_Tick({ if (-not $script:quitting) { foreach ($r in @($script:forms.Keys)) { Update-Image $script:forms[$r] $roles[$r].Png }; foreach ($d in $script:devicePages) { Update-Image $d.Chart $d.Png } } })
+$imageTimer.Add_Tick({
+    if ($script:quitting) { return }
+    foreach ($r in @($script:forms.Keys)) { Update-Image $script:forms[$r] (Get-RolePng $r) }
+    foreach ($d in $script:devicePages) { Update-Image $d.Chart $d.Png }
+    foreach ($h in $script:haulPreviews) { Update-Image $h.Entry $h.Png }
+    Test-Assign
+  })
 $imageTimer.Start()
 $control.Show()
 Invoke-Tick

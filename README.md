@@ -171,7 +171,8 @@ The tray program does four things:
   button markers. Switching the active game folder moves the charts with it;
   `--sc-root <folder>` (and `--sc-profile <name>`) pins a folder instead.
 - Renders `mfd-l.png` and `mfd-r.png` (one square image the width of the screen)
-  with Edge, but only when something changed.
+  with Edge, but only when something changed, and the hauling planner pages
+  (see below).
 - Reloads each chart when its image changes, aligned to the bottom of the screen.
 
 It only reads the game folder. When the game is not running, the charts use the
@@ -195,6 +196,98 @@ Limitations:
 - Bezel positions are approximate; adjust the spacing in the MFD charts window.
 - SimAppPro 4X32 marker numbers are converted as interface #k button b →
   button 32k+b+1. This conversion is inferred.
+
+### Hauling planner
+
+The **Hauling** tab of the MFD charts window plans your accepted cargo contracts:
+the order of stops and how to load the hold. Either MFD can show it instead of
+its button chart.
+
+- **Contracts** are read from the active game folder's `Game.log`: the contract
+  title, each `Deliver 0/N SCU of <cargo> to <place>` objective, the objective
+  markers (positions) and what is picked up, delivered, finished or abandoned.
+  Contracts carried over from an earlier game session are looked up in
+  `logbackups` (remembered in `data\hauling\contracts.json`).
+- **Places** come from the Star Citizen wiki API
+  ([api.star-citizen.wiki](https://api.star-citizen.wiki), cached in `data\hauling`
+  for a week, so the first start needs internet). Pickups have no name in the
+  log; their marker position is matched to the nearest known station, city or
+  outpost in the planet's, moon's or Lagrange point's frame.
+- **Ships and cargo grids** come from the same API (`cargo_grids`: cells of
+  1.25 m, the largest box each grid takes, and whether the grid is external).
+  Choose your ship in the tab. The API has no door data and no grid positions,
+  so **Cargo access** sets the open sides of each grid: Front (towards the
+  nose), Rear, Left, Right and Top. Tick Front and Rear for doors at both ends,
+  Left and Right for side doors, and every side for an external grid such as the
+  Raft's or a Hull's. Grids the API marks external start open on every side,
+  the others at the rear; the API also marks some enclosed holds (Caterpillar,
+  Ironclad) external, so check them.
+- **Overloading:** the same dialog sets the ship's **off-grid** spots: how many
+  boxes of each size (1, 2, 4, 8, 16, 24 or 32 SCU) fit outside the grids, in the
+  cabin or on the ramp. A spot also takes smaller boxes that add up to it, so a
+  32 SCU spot holds 2×16 or 4×8. The route may then carry the ship's SCU plus the
+  spots. Boxes go on the grids first; once the grids are full, they go to the
+  fullest spot that takes them. Stops
+  show `hold 216/192 (24 off grid)`, and the CARGO page lists the off-grid boxes
+  under the grids. Off-grid boxes are assumed reachable at any stop. A ship with
+  an external grid (any grid open on every side, like the Raft or Hull series)
+  cannot be overloaded; the spots stay saved but are not used.
+- **Ship settings** (open sides and off-grid spots) are kept per ship in
+  `data\hauling\ship-settings.json`, separate from contract fixes, so they last
+  across sessions and **Clear all fixes**: add spots as you find more room.
+- **The route** visits each place once where possible. Stops of different
+  contracts mix freely; the only rule is that a contract's pickup comes before
+  its drop-off. Each stop unloads before it loads, and the hold never holds
+  more than the ship's SCU. Up to about a dozen stops the order is the shortest;
+  above that it is a good guess (shown as approximate). Distances are straight
+  lines between places (`jump` for another system), not flight paths.
+- **The loading plan** uses the boxes the freight elevator hands out: each
+  delivery on its own (contracts and deliveries are never combined), biggest
+  boxes first up to the contract's container limit, so 8 SCU at max 4 is 2×4 and
+  7 SCU is 4 + 2 + 1. The limit comes from the mobiGlas scan; without one, the
+  biggest box the ship takes is assumed. Each box goes only into a grid that
+  takes its size. A box with no room is never split; it is listed in red as
+  `no room` and counted in `N SCU DOES NOT FIT`. Cargo for later stops is placed furthest from
+  every open side (the middle, with doors at both ends; underneath, in an
+  external grid), on full support, filling one grid before the next and keeping
+  the spots right at the openings for last. If that does not fit, it packs by
+  box size instead ("packed by size"). The CARGO page shows each layer from
+  above (front at the top, open sides in yellow), coloured and numbered by
+  drop-off stop, and the boxes to request at the freight elevator.
+- **Unknown amounts:** many contracts write only their markers to `Game.log`,
+  not the cargo or SCU. Open the contract in the mobiGlas and press the MFD
+  button assigned to **Scan mobiGlas contract**: the screen is read with
+  Windows' built-in text recognition (`tools\hauling\ocr.ps1`, English must be
+  an installed Windows language) and matched to the accepted contract by its
+  title and drop-off places (`data\hauling\scans.json`). Without an MFD
+  button, use **Scan now** on the window's MFD buttons tab: it waits 3 seconds
+  so you can switch to the game, then reads the screen and shows the result
+  below the buttons. Or fix it by hand.
+
+In the tab:
+
+- **Ship** and **Cargo access / off grid...** (see above).
+- **MFD-L shows / MFD-R shows:** Button chart or Hauling planner.
+- **Contracts:** one row per delivery. **Edit / fix** sets the cargo, SCU,
+  pickup or drop-off place (the place names autocomplete from the wiki list);
+  **Mark done / not done**, **Hide contract**, **Show hidden**, **Add contract**
+  (by hand), **Delete manual** and **Clear all fixes**. Fixes are saved in
+  `data\hauling\overrides.json`; the plan is in `data\hauling\plan.json`.
+- **MFD buttons:** click a box, then press the MFD button to use for that
+  action: Show / hide hauling, Next stop, Previous stop, Stops / cargo page,
+  Cargo layer up / down, Mark stop done and Scan mobiGlas contract. Each MFD has
+  its own buttons, stop and page. A button that is also bound in the active game
+  profile is marked, because the game reacts to it too. The buttons are read with
+  the app's read-only HID reader while the window runs; navigation buttons only
+  act while the MFD shows the planner. The planner pages label them on the bezel;
+  the button chart labels Show / hide hauling and Scan (the two that work there)
+  in orange with an APP tag, next to any game binding on the same button.
+- **Preview:** both MFD pages as rendered.
+
+The watcher renders `hauling-l.png` and `hauling-r.png` next to the charts and
+keeps them current; `view.json` holds what each MFD shows. `--no-hauling`
+turns the planner off. Not included: rewards, time limits, fuel, and
+quantum-travel routes.
 
 ## Bindings editor
 
@@ -519,7 +612,8 @@ controller-viewer tests use mocked browser gamepads, not real hardware.
 
 `npm run typecheck` type-checks the shared model modules (`public\actionmaps.js`,
 `model.js`, `devices.js`, `situations.js`, `viewer-model.js`, `controls-model.js`
-and `tools\mfd-charts\model.mjs`) with TypeScript in JavaScript mode, using
+`tools\mfd-charts\model.mjs`, `tools\game-paths.mjs` and the hauling planner's
+`tools\hauling\*.mjs`) with TypeScript in JavaScript mode, using
 `tsconfig.json`. Nothing is compiled; the app still runs the files as they are.
 
 `.github\workflows\ci.yml` runs `npm ci`, the typecheck and the tests on a

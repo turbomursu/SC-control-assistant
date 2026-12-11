@@ -5,16 +5,20 @@
 //          --sc-root <game folder> [--sc-profile <name>]  --parent-pid <pid> (exit when that process ends)
 // Without --sc-root the active game folder from the app's Game folders page (data/game-settings.json) is used and followed.
 // Also renders icp.png, joystick.png and throttle.png for the MFD charts window.
-// Reads only: actionmaps.xml, Game.log, data/viewer-preferences.json. Never writes to the game folder.
+// Also renders hauling-l.png and hauling-r.png, the hauling planner (tools/hauling), and in --watch mode reads the MFD
+// buttons assigned to it (read-only HID reader). --no-hauling turns the planner off.
+// Reads only: actionmaps.xml, Game.log (and its logbackups), data/viewer-preferences.json. Never writes to the game folder.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFile, execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { MFDS, PICTURE_CHARTS, ICP, parseSlots, parseBindings, parseMarkers, slotFor, buildPage, clampSpacing, DEFAULT_SPACING, deviceBindings, ICP_CONTROLS,
-  buildIcpPage, deviceMarkers, markerCrops, buildDevicePage } from './model.mjs';
+  buildIcpPage, deviceMarkers, markerCrops, buildDevicePage, layoutButtons } from './model.mjs';
 import { initialAnchors } from '../../public/devices.js';
 import { loadGameSettings, activeInstall, gamePaths } from '../game-paths.mjs';
+import { createHauling } from '../hauling/hauling.mjs';
+import { CHART_ACTIONS } from '../hauling/page.mjs';
 
 const APP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const arg = (name, def) => { const i = process.argv.indexOf('--' + name); return i > 0 && process.argv[i + 1] ? process.argv[i + 1] : def; };
@@ -32,6 +36,13 @@ function gameTarget() {
 const PREFS = path.join(APP, 'data', 'viewer-preferences.json');
 const REFRESH = path.join(OUT, 'refresh.flag');
 const SETTINGS = path.join(OUT, 'settings.json'); // { "osbSpacing": 0.15 } written by the MFD charts window
+// Hauling buttons that act while the button chart is shown (Show / hide hauling, Scan), as chart labels.
+const haulingChartLabels = dev => {
+  if (process.argv.includes('--no-hauling')) return {};
+  let assigned = {};
+  try { assigned = JSON.parse(fs.readFileSync(SETTINGS, 'utf8')).haulingButtons?.[dev] || {}; } catch { /* no settings yet */ }
+  return Object.fromEntries(Object.entries(CHART_ACTIONS).filter(([a]) => assigned[a]).map(([a, text]) => [assigned[a], text]));
+};
 const readSpacing = () => { try { return clampSpacing(JSON.parse(fs.readFileSync(SETTINGS, 'utf8')).osbSpacing); } catch { return DEFAULT_SPACING; } };
 const ICP_IMAGE_SRC = ICP && 'data:image/png;base64,' + fs.readFileSync(path.join(APP, ICP.image)).toString('base64');
 const ICP_W = 1400, ICP_H = 960;
@@ -52,6 +63,16 @@ const stamp = p => { try { const s = fs.statSync(p); return `${s.mtimeMs}:${s.si
 const gameRunning = () => new Promise(res => execFile('tasklist', ['/FI', 'IMAGENAME eq StarCitizen.exe', '/NH', '/FO', 'CSV'], { windowsHide: true },
   (e, out) => res(!e && /StarCitizen\.exe/i.test(out))));
 
+// Edge can hand the work to another process and return before the screenshot exists (for example while an Edge update
+// is pending), so wait until the file is there and its size has settled.
+const settled = (file, prev) => { try { const n = fs.statSync(file).size; return n > 0 && n === prev ? true : n; } catch { return 0; } };
+function waitForFileSync(file, ms = 30000) {
+  const nap = new Int32Array(new SharedArrayBuffer(4));
+  for (let t = 0, prev = -1; t < ms; t += 100) { const r = settled(file, prev); if (r === true) return; prev = r; Atomics.wait(nap, 0, 0, 100); }
+}
+async function waitForFile(file, ms = 30000) {
+  for (let t = 0, prev = -1; t < ms; t += 100) { const r = settled(file, prev); if (r === true) return; prev = r; await new Promise(res => setTimeout(res, 100)); }
+}
 function render(html, png, w = SIZE, h = SIZE) {
   if (!EDGE) throw new Error('Microsoft Edge was not found; it is needed to render the PNG images.');
   const htmlFile = png.replace(/\.png$/, '.html'), tmp = png + '.tmp.png';
@@ -61,25 +82,46 @@ function render(html, png, w = SIZE, h = SIZE) {
     execFileSync(EDGE, ['--headless=new', '--disable-gpu', '--hide-scrollbars', '--force-device-scale-factor=1', '--no-first-run',
       `--user-data-dir=${profile}`, `--window-size=${w},${h}`, `--screenshot=${tmp}`, pathToFileURL(htmlFile).href],
     { stdio: 'ignore', timeout: 60000, windowsHide: true });
-  } finally { fs.rmSync(profile, { recursive: true, force: true }); }
+    waitForFileSync(tmp);
+  } finally { fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); }
   const b = fs.readFileSync(tmp);
   if (b.readUInt32BE(16) !== w || b.readUInt32BE(20) !== h) throw new Error(`Rendered ${b.readUInt32BE(16)}x${b.readUInt32BE(20)}, expected ${w}x${h}`);
   fs.renameSync(tmp, png); // atomic replace, so the display never reads a half-written image
 }
+// The same without blocking, so MFD button presses are handled while a page renders.
+async function renderAsync(html, png, w = SIZE, h = SIZE) {
+  if (!EDGE) throw new Error('Microsoft Edge was not found; it is needed to render the PNG images.');
+  const htmlFile = png.replace(/\.png$/, '.html'), tmp = png + '.tmp.png';
+  fs.writeFileSync(htmlFile, html);
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'mfd-charts-edge-'));
+  try {
+    await new Promise((res, rej) => execFile(EDGE, ['--headless=new', '--disable-gpu', '--hide-scrollbars', '--force-device-scale-factor=1', '--no-first-run',
+      `--user-data-dir=${profile}`, `--window-size=${w},${h}`, `--screenshot=${tmp}`, pathToFileURL(htmlFile).href],
+    { timeout: 60000, windowsHide: true }, e => (e && !fs.existsSync(tmp) ? rej(e) : res())));
+    await waitForFile(tmp);
+  } finally { fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); }
+  const b = fs.readFileSync(tmp);
+  if (b.readUInt32BE(16) !== w || b.readUInt32BE(20) !== h) throw new Error(`Rendered ${b.readUInt32BE(16)}x${b.readUInt32BE(20)}, expected ${w}x${h}`);
+  fs.renameSync(tmp, png);
+}
+const HAULING_DATA = path.join(APP, 'data', 'hauling');
+const haulingStamps = () => ['overrides.json', 'ship-settings.json', 'scans.json'].map(f => stamp(path.join(HAULING_DATA, f))).concat(stamp(path.join(OUT, 'view.json')), stamp(path.join(OUT, 'scan.flag'))).join('|');
+let hauling = null;
 
 let lastSig = null, lastSlots = null;
 const lastHtml = {};
 async function update(force = false) {
   const running = await gameRunning();
   const { name: GAME, profile: PROFILE, gameLog: GAME_LOG } = gameTarget();
-  const sig = [PROFILE, stamp(PROFILE), stamp(GAME_LOG), stamp(PREFS), stamp(SETTINGS), running, SIZE].join('|');
+  const sig = [PROFILE, stamp(PROFILE), stamp(GAME_LOG), stamp(PREFS), stamp(SETTINGS), running, SIZE, haulingStamps()].join('|');
   if (!force && sig === lastSig) return null;
   lastSig = sig;
   const status = { updated: new Date().toISOString(), gameRunning: running, game: GAME, profile: PROFILE, gameLog: GAME_LOG, mfds: {}, messages: [] };
   if (!fs.existsSync(PROFILE)) status.messages.push('Active profile not found: ' + PROFILE);
   if (!fs.existsSync(GAME_LOG)) status.messages.push('Game.log not found: ' + GAME_LOG);
   const bound = fs.existsSync(PROFILE) ? parseBindings(fs.readFileSync(PROFILE, 'utf8')) : {};
-  const log = fs.existsSync(GAME_LOG) ? parseSlots(fs.readFileSync(GAME_LOG, 'utf8')) : { slots: {} };
+  const logText = fs.existsSync(GAME_LOG) ? fs.readFileSync(GAME_LOG, 'utf8') : '';
+  const log = logText ? parseSlots(logText) : { slots: {} };
   let slots = log.slots;
   if (!Object.keys(slots).length && lastSlots) { // a freshly started game has not enumerated its controllers yet
     slots = lastSlots; status.messages.push('Game.log has no controller list yet; keeping the previous slots.');
@@ -97,7 +139,7 @@ async function update(force = false) {
   for (const m of MFDS) {
     const slot = slotFor(slots, m.match);
     const note = running ? 'live game' : 'last game session';
-    const html = buildPage({ title: m.title, slot, bound, markers: markers[m.dev], size: SIZE, note, spacing });
+    const html = buildPage({ title: m.title, slot, bound, markers: markers[m.dev], size: SIZE, note, spacing, extra: haulingChartLabels(m.dev) });
     const png = path.join(OUT, m.file + '.png');
     const changed = force || html !== lastHtml[m.dev] || !fs.existsSync(png);
     if (changed) render(html, png);
@@ -124,18 +166,32 @@ async function update(force = false) {
     const names = Object.fromEntries(Object.entries(marks).map(([t, m]) => [t, m.name || '(marked, unnamed)']));
     status[c.key] = { slot, device: slot ? slots[slot] : null, image: png, rendered: changed, bindings: deviceBindings(slot, bound, names) };
   }
+  if (hauling) {
+    try { status.hauling = await hauling.update({ gameLog: GAME_LOG, logText, markers, spacing, size: SIZE }, force); }
+    catch (e) { status.hauling = { error: e.message }; status.messages.push('Hauling planner: ' + e.message); }
+  }
+  status.boundButtons = Object.fromEntries(MFDS.map(m => {
+    const slot = status.mfds[m.dev]?.slot;
+    return [m.dev, slot ? [...new Set(Object.keys(bound).filter(k => k.startsWith(slot + '_button')).map(k => k.slice(slot.length + 1)))] : []];
+  }));
+  // Which bezel spot each MFD button is (from the viewer's markers), for the window's button assignment.
+  status.buttonSpots = Object.fromEntries(MFDS.map(m => [m.dev, Object.fromEntries(Object.entries(layoutButtons('js0', {}, markers[m.dev], spacing).bySpot).map(([spot, t]) => [t, spot]))]));
   fs.writeFileSync(path.join(OUT, 'status.json'), JSON.stringify(status, null, 2));
   return status;
 }
 
 fs.mkdirSync(OUT, { recursive: true });
+if (!process.argv.includes('--no-hauling')) hauling = createHauling({ app: APP, out: OUT, render: renderAsync, buttons: process.argv.includes('--watch'),
+  log: text => console.log(new Date().toLocaleTimeString(), text) });
 const summary = s => s && `${s.gameRunning ? 'game running' : 'game not running'}; ` +
   Object.entries(s.mfds).map(([d, v]) => `${d}=${v.slot || 'not reported'} (${v.bindings} bindings${v.rendered ? ', rendered' : ''})`).join(', ') +
+  (s.hauling && !s.hauling.error ? `; hauling ${s.hauling.contracts} contracts, ${s.hauling.stops} stops${Object.values(s.hauling.rendered).some(Boolean) ? ', rendered' : ''}` : '') +
   (s.messages.length ? ' | ' + s.messages.join(' | ') : '');
-for (const html of fs.readdirSync(OUT).filter(f => f.endsWith('.html'))) lastHtml[MFDS.find(m => m.file + '.html' === html)?.dev || html.slice(0, -5)] = fs.readFileSync(path.join(OUT, html), 'utf8');
+for (const html of fs.readdirSync(OUT).filter(f => f.endsWith('.html') && !f.startsWith('hauling-'))) lastHtml[MFDS.find(m => m.file + '.html' === html)?.dev || html.slice(0, -5)] = fs.readFileSync(path.join(OUT, html), 'utf8');
 
 if (!process.argv.includes('--watch')) {
   console.log(summary(await update(true)));
+  hauling?.stop();
 } else {
   const first = gameTarget();
   console.log(`Watching ${first.name}: ${first.profile} and ${first.gameLog}${SC_ROOT ? '' : ' (follows the active game folder)'}; images in ${OUT}`);
@@ -154,8 +210,8 @@ if (!process.argv.includes('--watch')) {
       console.error(new Date().toLocaleTimeString(), e.message);
       try { fs.writeFileSync(path.join(OUT, 'status.json'), JSON.stringify({ updated: new Date().toISOString(), error: e.message, mfds: {}, messages: [e.message] }, null, 2)); } catch {}
     }
-    // Wait for the next poll, but react at once to a spacing change or a refresh request.
-    const quick = () => stamp(SETTINGS) + fs.existsSync(REFRESH), q0 = quick();
+    // Wait for the next poll, but react at once to a spacing change, hauling edits or a refresh request.
+    const quick = () => stamp(SETTINGS) + fs.existsSync(REFRESH) + haulingStamps(), q0 = quick();
     for (let t = 0; t < INTERVAL && quick() === q0; t += 250) await new Promise(r => setTimeout(r, 250));
   }
 }

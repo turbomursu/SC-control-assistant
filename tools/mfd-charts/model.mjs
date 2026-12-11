@@ -151,14 +151,19 @@ body{position:relative;font-family:"Bahnschrift","Segoe UI",Arial,sans-serif;col
 }
 
 // One square page for one MFD. slot === null means the game has not reported this MFD.
-export function buildPage({ title, slot, bound, markers, size = 768, note = '', spacing = DEFAULT_SPACING }) {
+// extra: { buttonN: text } labels for this app's own MFD buttons (hauling), drawn in orange with an APP tag next to any game binding.
+export function buildPage({ title, slot, bound, markers, size = 768, note = '', spacing = DEFAULT_SPACING, extra = {} }) {
   const S = size, pad = Math.round(S / 90) + 'px';
   const head = `<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>${css(S)}</style></head><body>`;
   if (!slot) return `${head}<div class="mid"><h1>${esc(title)}</h1><div class="warn">Not reported by the game log.</div>${note ? `<div>${esc(note)}</div>` : ''}</div></body></html>`;
+  if (Object.keys(extra).length) {
+    bound = { ...bound };
+    for (const [t, text] of Object.entries(extra)) bound[`${slot}_${t}`] = [...(bound[`${slot}_${t}`] || []), { action: '', label: text, colour: '#ffa94d', tags: ['app'] }];
+  }
   // Right-side labels end with the colour dot (next to the bezel button); others start with it.
   const lines = (token, right = false) => (bound[`${slot}_${token}`] || []).map(x => {
-    const c = caption(x.action), extra = [c.hold ? 'HOLD' : '', ...x.tags.map(t => t.toUpperCase())].filter(Boolean).join(' ');
-    const tag = extra ? `<i>${esc(extra)}</i>` : '', dot = `<b style="background:${x.colour}"></b>`, words = c.text.split(' ');
+    const c = x.label ? { text: x.label } : caption(x.action), more = [c.hold ? 'HOLD' : '', ...x.tags.map(t => t.toUpperCase())].filter(Boolean).join(' ');
+    const tag = more ? `<i>${esc(more)}</i>` : '', dot = `<b style="background:${x.colour}"></b>`, words = c.text.split(' ');
     if (right) {
       const last = words.pop();
       return `<span class="a r${c.hold ? ' h' : ''}">${words.length ? `${tag}${esc(words.join(' '))} ` : ''}<span class="w">${words.length ? '' : tag}${esc(last)}${dot}</span></span>`;
@@ -191,7 +196,7 @@ export function buildPage({ title, slot, bound, markers, size = 768, note = '', 
   const other = Object.keys(bound).filter(k => k.startsWith(slot + '_button') && !placed.has(k.slice(slot.length + 1)))
     .sort((a, b) => +a.replace(/\D+/g, '') - +b.replace(/\D+/g, '')).map(k => {
       const t = k.slice(slot.length + 1), marked = (markers || []).some(m => m.token === t);
-      return `<div class="o">${t.replace('button', 'b')} ${marked ? '(marked, unnamed spot)' : '(position not recorded)'}: ${bound[k].map(x => esc(caption(x.action).text)).join(' / ')}</div>`;
+      return `<div class="o">${t.replace('button', 'b')} ${marked ? '(marked, unnamed spot)' : '(position not recorded)'}: ${bound[k].map(x => esc(x.label || caption(x.action).text)).join(' / ')}</div>`;
     }).join('');
   const axes = Object.keys(bound).filter(k => k.startsWith(slot + '_') && !k.startsWith(slot + '_button')).length;
   return `${head}${h}<div class="mid"><h1>${esc(title)}</h1><div>${slot}${note ? ' · ' + esc(note) : ''}</div>${other}${axes ? `<div class="o">${axes} non-button input(s) not shown</div>` : ''}</div></body></html>`;

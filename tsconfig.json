@@ -23,6 +23,15 @@
     "public/viewer-model.js",
     "public/controls-model.js",
     "tools/mfd-charts/model.mjs",
-    "tools/game-paths.mjs"
+    "tools/game-paths.mjs",
+    "tools/hauling/wiki.mjs",
+    "tools/hauling/missions.mjs",
+    "tools/hauling/route.mjs",
+    "tools/hauling/packing.mjs",
+    "tools/hauling/plan.mjs",
+    "tools/hauling/scan.mjs",
+    "tools/hauling/page.mjs",
+    "tools/hauling/buttons.mjs",
+    "tools/hauling/hauling.mjs"
   ]
 }
