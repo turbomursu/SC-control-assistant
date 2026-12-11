@@ -20,6 +20,7 @@ import { buildHaulingPage, ACTIONS } from './page.mjs';
 import { parseScan, attachScan } from './scan.mjs';
 import { startButtons } from './buttons.mjs';
 
+/** @type {Record<string, { file: string, title: string }>} */
 export const DEVS = { 'mfd-l': { file: 'hauling-l', title: 'MFD LEFT' }, 'mfd-r': { file: 'hauling-r', title: 'MFD RIGHT' } };
 const readJson = (file, fallback) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return fallback; } };
 const writeJson = (file, value) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file + '.tmp', JSON.stringify(value, null, 1)); fs.renameSync(file + '.tmp', file); };
@@ -34,8 +35,9 @@ export function toggleViews(views, dev) {
 }
 const stamp = p => { try { const s = fs.statSync(p); return `${s.mtimeMs}:${s.size}`; } catch { return 'missing'; } };
 
-export function createHauling({ app, out, render, log = (_text) => {}, buttons = true }) {
-  const DATA = path.join(app, 'data', 'hauling');
+// devs: the MFD pages to render (default both MFDs; {} for the desktop planner, which draws its own window).
+export function createHauling({ app, out, render, log = (_text) => {}, buttons = true, devs = DEVS, data = path.join(app, 'data', 'hauling') }) {
+  const DATA = data;
   const F = {
     overrides: path.join(DATA, 'overrides.json'), ships: path.join(DATA, 'ship-settings.json'), scans: path.join(DATA, 'scans.json'), plan: path.join(DATA, 'plan.json'),
     contracts: path.join(DATA, 'contracts.json'), view: path.join(out, 'view.json'), scanFlag: path.join(out, 'scan.flag'), settings: path.join(out, 'settings.json'), assign: path.join(out, 'assign.json'),
@@ -77,8 +79,8 @@ export function createHauling({ app, out, render, log = (_text) => {}, buttons =
     const labels = {};
     for (const [action, token] of Object.entries(assigned)) if (token && ACTIONS[action]) labels[token] = action === 'page' ? (v.page === 'cargo' ? 'STOPS' : 'CARGO') : ACTIONS[action];
     const note = Date.now() - messageAt < 20000 ? message : '';
-    const html = buildHaulingPage({ plan, view: v, labels, markers: ctx.markers[dev], spacing: ctx.spacing, size: ctx.size, title: DEVS[dev].title, note });
-    const png = path.join(out, DEVS[dev].file + '.png');
+    const html = buildHaulingPage({ plan, view: v, labels, markers: ctx.markers[dev], spacing: ctx.spacing, size: ctx.size, title: devs[dev].title, note });
+    const png = path.join(out, devs[dev].file + '.png');
     if (!force && html === lastHtml[dev] && fs.existsSync(png)) return false;
     rendering[dev] = true;
     try { await render(html, png); lastHtml[dev] = html; }
@@ -90,7 +92,7 @@ export function createHauling({ app, out, render, log = (_text) => {}, buttons =
   async function scan(dev) {
     if (scanning) return;
     scanning = true; say('Scanning the mobiGlas…');
-    for (const d of dev ? [dev] : Object.keys(DEVS)) renderDev(d).catch(() => {});
+    for (const d of dev ? [dev] : Object.keys(devs)) renderDev(d).catch(() => {});
     try {
       const text = await new Promise((res, rej) => execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(app, 'tools', 'hauling', 'ocr.ps1')],
         { windowsHide: true, timeout: 60000, maxBuffer: 1 << 24 }, (e, so, se) => (e ? rej(new Error(String(se || e.message).trim().split(/\r?\n/)[0])) : res(so))));
@@ -122,9 +124,9 @@ export function createHauling({ app, out, render, log = (_text) => {}, buttons =
     const v = viewOf(dev), stops = plan?.stops.length || 0;
     const maxLayer = Math.max(1, ...(plan?.ship?.grids || []).map(g => g.h)) - 1;
     if (action === 'toggle') { // both MFDs switch together, following the one pressed
-      const next = toggleViews(Object.fromEntries(Object.keys(DEVS).map(d => [d, viewOf(d)])), dev);
-      for (const d of Object.keys(DEVS)) setView(d, next[d]);
-      for (const d of Object.keys(DEVS)) if (d !== dev) renderDev(d).catch(e => log(e.message));
+      const next = toggleViews(Object.fromEntries(Object.keys(devs).map(d => [d, viewOf(d)])), dev);
+      for (const d of Object.keys(devs)) setView(d, next[d]);
+      for (const d of Object.keys(devs)) if (d !== dev) renderDev(d).catch(e => log(e.message));
     }
     else if (action === 'scan') { scan(dev).then(() => update(null)).catch(() => {}); return; }
     else if (v.page === 'chart') return; // navigation works only while the hauling page is shown
@@ -161,11 +163,11 @@ export function createHauling({ app, out, render, log = (_text) => {}, buttons =
     }
     view = readJson(F.view, view);
     const rendered = {};
-    for (const dev of Object.keys(DEVS)) rendered[dev] = await renderDev(dev, force);
+    for (const dev of Object.keys(devs)) rendered[dev] = await renderDev(dev, force);
     return {
       contracts: plan.contracts.length, stops: plan.stops.length, totalKm: plan.totalKm, ship: plan.ship?.name || null,
       flags: plan.flags.length, errors: wiki.errors, view, rendered,
-      images: Object.fromEntries(Object.entries(DEVS).map(([d, v]) => [d, path.join(out, v.file + '.png')])),
+      images: Object.fromEntries(Object.entries(devs).map(([d, v]) => [d, path.join(out, v.file + '.png')])),
       buttons: { connected, error: buttonError },
       message: message ? { text: message, at: new Date(messageAt).toISOString() } : null,
     };
@@ -176,5 +178,6 @@ export function createHauling({ app, out, render, log = (_text) => {}, buttons =
     onDevices: list => { connected = list; buttonError = ''; },
     onError: e => { buttonError = e; log('MFD buttons: ' + e); },
   });
-  return { update, press, stop: () => reader?.stop(), get plan() { return plan; } };
+  return { update, press, scan, stop: () => reader?.stop(), get plan() { return plan; }, get wiki() { return wiki; },
+    get message() { return message ? { text: message, at: new Date(messageAt).toISOString() } : null; }, get scanning() { return scanning; } };
 }

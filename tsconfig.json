@@ -32,6 +32,8 @@
     "tools/hauling/scan.mjs",
     "tools/hauling/page.mjs",
     "tools/hauling/buttons.mjs",
-    "tools/hauling/hauling.mjs"
+    "tools/hauling/hauling.mjs",
+    "tools/hauling/fixes.mjs",
+    "tools/hauling/app.mjs"
   ]
 }

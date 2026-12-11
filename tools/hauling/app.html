@@ -1,0 +1,423 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Hauling Planner</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='12' fill='%23050a06'/><rect x='10' y='26' width='20' height='16' fill='%237dff8f'/><rect x='34' y='26' width='20' height='16' fill='%23ffd166'/><rect x='22' y='10' width='20' height='14' fill='%236ec6ff'/><path d='M8 50h48' stroke='%237dff8f' stroke-width='5' stroke-linecap='round'/></svg>">
+<style>
+  :root { --bg: #050a06; --panel: #0b140d; --line: #1d5a2a; --dim: #3f7a49; --text: #b7f5c0; --hi: #7dff8f; --warn: #ffd166; --bad: #ff8fab; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px "Segoe UI", Bahnschrift, Arial, sans-serif; }
+  body { display: flex; flex-direction: column; }
+  button, input, select { font: inherit; color: var(--text); background: #0f2414; border: 1px solid var(--line); border-radius: 4px; padding: 5px 10px; }
+  button { cursor: pointer; }
+  button:hover:not(:disabled) { border-color: var(--hi); color: var(--hi); }
+  button:disabled { opacity: .45; cursor: default; }
+  button.primary { background: #1b4d27; color: #eaffee; }
+  input:focus, select:focus, button:focus-visible { outline: 2px solid var(--hi); outline-offset: 1px; }
+  header { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  header h1 small { font: 12px "Segoe UI", sans-serif; color: var(--dim); }
+  header h1 { margin: 0 6px 0 0; font: 600 18px Bahnschrift, "Segoe UI", sans-serif; color: var(--hi); letter-spacing: .03em; }
+  header label { display: flex; gap: 6px; align-items: center; }
+  #ship { width: 300px; }
+  #summary { color: var(--dim); }
+  #message { flex-basis: 100%; min-height: 1.2em; color: var(--warn); }
+  #message:empty { display: none; }
+  #gameBtn.missing { border-color: var(--warn); color: var(--warn); }
+  .folders { display: flex; flex-direction: column; gap: 6px; margin: 8px 0 12px; }
+  .folders label { display: flex; gap: 8px; align-items: baseline; }
+  .folders small { color: var(--dim); }
+  #customRoot { width: 560px; }
+  nav.tabs { display: flex; gap: 2px; padding: 6px 12px 0; border-bottom: 1px solid var(--line); }
+  nav.tabs button { border-radius: 6px 6px 0 0; border-bottom: none; background: transparent; }
+  nav.tabs button[aria-selected="true"] { background: #0f2414; color: var(--hi); border-color: var(--line); }
+  main { flex: 1; min-height: 0; display: flex; }
+  section { flex: 1; min-height: 0; display: none; }
+  section.on { display: flex; }
+  #route { gap: 10px; padding: 10px; }
+  .pane { display: flex; flex-direction: column; min-width: 0; gap: 6px; }
+  #stopsPane { flex: 45; } #cargoPane { flex: 55; }
+  .pane .bar { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .pane .bar .grow { flex: 1; }
+  .pane .bar span { color: var(--dim); }
+  iframe { flex: 1; min-height: 0; width: 100%; border: 1px solid var(--line); border-radius: 4px; background: #000; display: block; }
+  #contracts { flex-direction: column; padding: 10px; gap: 8px; }
+  .tablewrap { flex: 1; min-height: 0; overflow: auto; border: 1px solid var(--line); border-radius: 4px; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid #12301a; white-space: nowrap; }
+  th { position: sticky; top: 0; background: var(--panel); color: var(--hi); font-weight: 600; }
+  tbody tr { cursor: pointer; }
+  tbody tr:hover { background: #0c1f11; }
+  tbody tr.sel { background: #1b4d27; color: #eaffee; }
+  tbody tr.done { color: #4d6b52; }
+  .tag { display: inline-block; min-width: 1.5em; text-align: center; border: 1px solid var(--dim); border-radius: 3px; margin-right: 6px; color: var(--hi); }
+  .est { color: var(--warn); }
+  .buttons { display: flex; gap: 6px; flex-wrap: wrap; }
+  .empty { margin: auto; color: var(--dim); text-align: center; }
+  dialog { background: var(--panel); color: var(--text); border: 1px solid var(--hi); border-radius: 6px; padding: 16px 18px; max-width: 760px; }
+  dialog::backdrop { background: rgba(0, 0, 0, .6); }
+  dialog h2 { margin: 0 0 10px; font: 600 16px Bahnschrift, "Segoe UI", sans-serif; color: var(--hi); }
+  dialog p { margin: 0 0 10px; color: var(--dim); max-width: 700px; }
+  .form { display: grid; grid-template-columns: 90px 380px; gap: 8px 10px; align-items: center; }
+  .actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; }
+  .actions .left { margin-right: auto; display: flex; gap: 8px; }
+  .grid-row { display: flex; gap: 10px; align-items: center; margin: 4px 0; }
+  .grid-row .name { width: 270px; }
+  .off { display: flex; gap: 12px; flex-wrap: wrap; margin: 6px 0; }
+  .off label { display: flex; gap: 4px; align-items: center; }
+  .off input { width: 58px; }
+  #offNote.bad { color: var(--warn); }
+  .err { color: var(--bad); min-height: 1.2em; margin-top: 8px; }
+  kbd { border: 1px solid var(--dim); border-radius: 3px; padding: 0 4px; font-size: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>HAULING PLANNER <small id="version"></small></h1>
+  <label>Ship <input id="ship" list="shipList" placeholder="Type to search cargo ships" autocomplete="off"></label>
+  <datalist id="shipList"></datalist>
+  <button id="gameBtn" title="The Star Citizen game folder whose Game.log is read">Game: …</button>
+  <button id="accessBtn" title="Which sides of each cargo grid are open, and boxes that fit outside the grids">Cargo access / off grid…</button>
+  <button id="scanBtn" title="Reads the contract open in the mobiGlas. Switch to the game before the countdown ends.">Scan mobiGlas in 5 s</button>
+  <span id="summary"></span>
+  <div id="message" role="status"></div>
+</header>
+<nav class="tabs" role="tablist">
+  <button role="tab" aria-selected="true" data-tab="route">Route and cargo</button>
+  <button role="tab" aria-selected="false" data-tab="contracts">Contracts</button>
+</nav>
+<main>
+  <section id="route" class="on">
+    <div class="pane" id="stopsPane">
+      <div class="bar">
+        <button id="prev" title="Previous stop (←)">◂ Prev</button>
+        <button id="next" title="Next stop (→)">Next ▸</button>
+        <span id="stopInfo"></span>
+        <span class="grow"></span>
+        <button id="stopDone" title="Marks this stop's drop-offs and pickups done">Mark stop done</button>
+      </div>
+      <iframe id="stopsFrame" title="Stops"></iframe>
+    </div>
+    <div class="pane" id="cargoPane">
+      <div class="bar">
+        <button id="layerDown" title="Lower layer (Page Down)">Layer ▼</button>
+        <button id="layerUp" title="Higher layer (Page Up)">Layer ▲</button>
+        <span>Click a stop to see its loading plan. <kbd>←</kbd><kbd>→</kbd> stops, <kbd>PgUp</kbd><kbd>PgDn</kbd> layers.</span>
+      </div>
+      <iframe id="cargoFrame" title="Cargo"></iframe>
+    </div>
+  </section>
+  <section id="contracts">
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>Contract</th><th>Cargo</th><th>SCU</th><th>Pickup</th><th>Drop-off</th><th>Status</th></tr></thead>
+        <tbody id="jobs"></tbody>
+      </table>
+    </div>
+    <div class="buttons">
+      <button data-need="job" id="editBtn">Edit / fix…</button>
+      <button data-need="job" id="doneBtn">Mark done / not done</button>
+      <button data-need="mission" id="hideBtn">Hide contract</button>
+      <button id="showHiddenBtn">Show hidden</button>
+      <button id="addBtn">Add contract…</button>
+      <button data-need="manual" id="deleteBtn">Delete manual</button>
+      <button id="clearBtn">Clear all fixes</button>
+    </div>
+  </section>
+</main>
+
+<dialog id="jobDialog">
+  <form method="dialog" id="jobForm">
+    <h2 id="jobTitle">Edit</h2>
+    <div class="form">
+      <label for="f_title" data-manual>Contract</label><input id="f_title" data-manual>
+      <label for="f_cargo">Cargo</label><input id="f_cargo" list="cargoList" autocomplete="off">
+      <label for="f_scu">SCU</label><input id="f_scu" inputmode="numeric" autocomplete="off">
+      <label for="f_from">Pickup</label><input id="f_from" list="placeList" autocomplete="off">
+      <label for="f_to">Drop-off</label><input id="f_to" list="placeList" autocomplete="off">
+    </div>
+    <div class="err" id="jobErr"></div>
+    <div class="actions"><button value="cancel" formnovalidate>Cancel</button><button value="ok" class="primary">OK</button></div>
+  </form>
+</dialog>
+<datalist id="placeList"></datalist><datalist id="cargoList"></datalist>
+
+<dialog id="gameDialog">
+  <form method="dialog" id="gameForm">
+    <h2>Game folder</h2>
+    <p>The planner reads Game.log in the Star Citizen channel folder: LIVE, PTU and so on. Pick one, or paste the full path of the folder that holds Game.log.</p>
+    <div class="folders" id="folderList"></div>
+    <label>Other folder <input id="customRoot" placeholder="D:\Games\StarCitizen\LIVE" autocomplete="off"></label>
+    <div class="err" id="gameErr"></div>
+    <div class="actions"><button value="cancel" formnovalidate>Cancel</button><button value="ok" class="primary">Use this folder</button></div>
+  </form>
+</dialog>
+
+<dialog id="accessDialog">
+  <form method="dialog" id="accessForm">
+    <h2 id="accessTitle">Cargo access</h2>
+    <p>Tick the open sides of each grid: doors at the front, rear or sides, and Top for a grid loaded from above. An external grid (Raft, Hull) is open on every side. Cargo for later stops is placed furthest from every open side. Front is towards the nose.</p>
+    <div id="gridRows"></div>
+    <p style="margin-top:14px">Off grid (overload): how many boxes of each size fit outside the grids (cabin, ramp). A spot also takes smaller boxes that add up to it. Saved for this ship; add to it as you find more room.</p>
+    <div class="off" id="offRows"></div>
+    <div id="offNote"></div>
+    <div class="err" id="accessErr"></div>
+    <div class="actions">
+      <span class="left"><button type="button" id="sameBtn">Same as grid 1 for all</button><button type="button" id="defaultsBtn">Defaults</button></span>
+      <button value="cancel" formnovalidate>Cancel</button><button value="ok" class="primary">OK</button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+'use strict';
+const TOKEN = new URLSearchParams(location.search).get('t');
+const $ = id => document.getElementById(id);
+const FACES = ['front', 'rear', 'left', 'right', 'top'], OFF = [1, 2, 4, 8, 16, 24, 32];
+let st = null, view = { stop: 0, layer: 0 }, selected = null, names = null;
+
+async function api(path, body) {
+  const r = await fetch(path, body ? { method: 'POST', headers: { 'x-token': TOKEN, 'content-type': 'application/json' }, body: JSON.stringify(body) } : { headers: { 'x-token': TOKEN } });
+  const data = r.headers.get('content-type')?.includes('json') ? await r.json() : await r.text();
+  if (!r.ok) throw new Error(data.error || data || r.statusText);
+  return data;
+}
+const act = async body => { try { setState(await api('/api/act', body)); return true; } catch (e) { flash(e.message); return false; } };
+// Errors from an action show for 8 s; otherwise the planner's latest message (scan results) for a minute.
+let flashText = '', flashUntil = 0;
+function flash(text) { flashText = text; flashUntil = Date.now() + 8000; showMessage(); }
+function showMessage() {
+  const m = st?.message, fresh = m && Date.now() - Date.parse(m.at) < 60000;
+  $('message').textContent = Date.now() < flashUntil ? flashText : fresh ? m.text : '';
+}
+const fmtKm = km => km == null ? 'jump' : km >= 1e6 ? `${(km / 1e6).toFixed(1)} Gm` : km >= 1000 ? `${(km / 1000).toFixed(1)} Mm` : `${Math.round(km)} km`;
+const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+
+// ---- state ----
+async function poll() {
+  try {
+    const s = await api('/api/state?rev=' + (st?.rev ?? -1));
+    if (!s.same) setState(s);
+  } catch { /* the planner is restarting or gone */ }
+  scanButton();
+}
+function setState(s) {
+  const first = !st;
+  st = s;
+  const plan = s.plan;
+  if (first || $('shipList').childElementCount !== s.ships.length) $('shipList').innerHTML = s.ships.map(x => `<option value="${esc(shipLabel(x))}">`).join('');
+  if (document.activeElement !== $('ship')) $('ship').value = s.ship ? shipLabel(s.ships.find(x => x.slug === s.ship) || { name: s.ship }) : '';
+  const n = plan ? plan.stops.length : 0;
+  view.stop = Math.min(view.stop, Math.max(0, n - 1));
+  $('summary').textContent = !plan ? 'Reading Game.log…' : !n ? 'No active hauling contracts in Game.log.'
+    : `${plan.contracts.length + new Set(Object.values(plan.jobs).filter(j => j.manual && !j.done).map(j => j.tag)).size} contracts, ${n} stops, ${fmtKm(plan.totalKm)}`
+      + (plan.ship?.offGrid ? `, +${plan.ship.offGrid.scu} SCU off grid` : '') + (plan.exact ? '' : ' (approximate order)') + (s.hidden ? ` · ${s.hidden} hidden` : '');
+  $('version').textContent = s.version && s.version !== 'dev' ? 'v' + s.version : '';
+  const g = s.game;
+  $('gameBtn').textContent = g.logFound ? `Game: ${g.name}` : `Game: ${g.name} (Game.log not found)`;
+  $('gameBtn').classList.toggle('missing', !g.logFound);
+  $('gameBtn').title = g.gameLog;
+  if (!g.logFound && plan && !plan.stops.length) $('summary').textContent = 'Game.log not found: choose the game folder.';
+  showMessage();
+  renderJobs();
+  navButtons();
+  loadPages();
+}
+const shipLabel = x => `${x.name}${x.capacity != null ? ` (${x.capacity} SCU)` : ''}`;
+
+// ---- route pages (the MFD pages, drawn for this window) ----
+let pageSeq = 0;
+async function loadPages() {
+  if (!st?.plan) return;
+  const seq = ++pageSeq;
+  const get = async (frame, page) => {
+    // Drawn a little smaller and zoomed, so the text reads well at desktop distance.
+    const Z = 1.25, w = Math.floor((frame.clientWidth - 2) / Z), h = Math.floor((frame.clientHeight - 2) / Z);
+    if (w < 50 || h < 50) return;
+    const html = await api(`/api/page?page=${page}&stop=${view.stop}&layer=${view.layer}&w=${w}&h=${h}`);
+    if (seq !== pageSeq) return;
+    const y = frame.contentWindow?.scrollY || 0;
+    frame.srcdoc = html;
+    frame.onload = () => {
+      const doc = frame.contentDocument;
+      if (doc) doc.documentElement.style.zoom = String(Z);
+      doc?.querySelectorAll('[data-stop]').forEach(el => el.addEventListener('click', () => select(+el.dataset.stop)));
+      doc?.addEventListener('keydown', keys);
+      if (y) frame.contentWindow.scrollTo(0, y);
+    };
+  };
+  await Promise.all([get($('stopsFrame'), 'stops'), get($('cargoFrame'), 'cargo')]).catch(e => flash(e.message));
+}
+function select(i) { view.stop = i; view.layer = 0; navButtons(); loadPages(); }
+function maxLayer() { return Math.max(1, ...(st?.plan?.ship?.grids || []).map(g => g.h)) - 1; }
+function navButtons() {
+  const n = st?.plan?.stops.length || 0;
+  $('prev').disabled = view.stop <= 0; $('next').disabled = view.stop >= n - 1; $('stopDone').disabled = !n;
+  $('layerDown').disabled = !n || view.layer <= 0; $('layerUp').disabled = !n || view.layer >= maxLayer() || !st?.plan?.ship;
+  $('stopInfo').textContent = n ? `Stop ${view.stop + 1} of ${n}: ${st.plan.stops[view.stop].place.name}` : '';
+}
+$('prev').onclick = () => select(Math.max(0, view.stop - 1));
+$('next').onclick = () => select(Math.min((st?.plan?.stops.length || 1) - 1, view.stop + 1));
+$('layerDown').onclick = () => { view.layer = Math.max(0, view.layer - 1); navButtons(); loadPages(); };
+$('layerUp').onclick = () => { view.layer = Math.min(maxLayer(), view.layer + 1); navButtons(); loadPages(); };
+$('stopDone').onclick = () => {
+  const s = st?.plan?.stops[view.stop];
+  if (s && confirm(`Mark stop ${view.stop + 1} (${s.place.name}) done? Its drop-offs and pickups leave the plan.`)) act({ type: 'stopDone', stop: view.stop });
+};
+function keys(e) {
+  if (e.target.closest?.('input, dialog') || $('route').className !== 'on') return;
+  const k = { ArrowLeft: 'prev', ArrowRight: 'next', ArrowUp: 'prev', ArrowDown: 'next', PageUp: 'layerUp', PageDown: 'layerDown' }[e.key];
+  if (k && !$(k).disabled) { e.preventDefault(); $(k).click(); }
+}
+document.addEventListener('keydown', keys);
+let resizeTimer = null;
+addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(loadPages, 200); });
+
+// ---- tabs ----
+document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => {
+  document.querySelectorAll('[data-tab]').forEach(x => x.setAttribute('aria-selected', String(x === b)));
+  document.querySelectorAll('main section').forEach(s => s.className = s.id === b.dataset.tab ? 'on' : '');
+  if (b.dataset.tab === 'route') loadPages();
+});
+
+// ---- ship ----
+$('ship').addEventListener('change', () => {
+  const v = $('ship').value.trim().toLowerCase();
+  if (!v) return act({ type: 'ship', slug: null });
+  const hit = st.ships.find(x => shipLabel(x).toLowerCase() === v) || st.ships.find(x => x.name.toLowerCase() === v) || st.ships.find(x => x.name.toLowerCase().includes(v));
+  if (hit) act({ type: 'ship', slug: hit.slug }); else flash('No cargo ship called "' + $('ship').value + '".');
+});
+
+// ---- scan ----
+$('scanBtn').onclick = () => act(st?.scanAt ? { type: 'scanCancel' } : { type: 'scan', delay: 5 });
+function scanButton() {
+  const left = st?.scanAt ? Math.ceil((st.scanAt - Date.now()) / 1000) : 0;
+  $('scanBtn').textContent = st?.scanning ? 'Scanning…' : left > 0 ? `Switch to the game: scan in ${left} s (cancel)` : 'Scan mobiGlas in 5 s';
+  $('scanBtn').disabled = !!st?.scanning;
+}
+setInterval(() => { scanButton(); showMessage(); }, 250);
+
+// ---- contracts ----
+function renderJobs() {
+  const jobs = Object.entries(st?.plan?.jobs || {});
+  if (selected && !st.plan.jobs[selected]) selected = null;
+  $('jobs').innerHTML = jobs.length ? jobs.map(([id, j]) => {
+    let status = j.done ? 'Done (marked)' : j.pickedUp ? 'On board' : 'To pick up';
+    if (j.scu == null) status += '; SCU unknown'; else if (j.scanned) status += '; scanned';
+    if (j.manual) status += '; manual';
+    if (j.estimated) status += `; SCU guessed (${j.pickups} pickups)`;
+    const scu = j.scu == null ? '?' : j.estimated ? `<span class="est">~${j.scu}</span>` : j.scu;
+    return `<tr data-id="${esc(id)}" class="${id === selected ? 'sel' : ''}${j.done ? ' done' : ''}"><td>${j.tag ? `<span class="tag">${esc(j.tag)}</span>` : ''}${esc(j.title)}</td><td>${esc(j.cargo || '')}</td><td>${scu}</td><td>${j.pickedUp ? '(on board)' : esc(j.from || '')}</td><td>${esc(j.to)}</td><td>${esc(status)}</td></tr>`;
+  }).join('') : `<tr><td colspan="6" class="empty">No contracts. Accept a hauling contract in game, or add one by hand.</td></tr>`;
+  jobButtons();
+}
+function jobButtons() {
+  const j = selected && st?.plan?.jobs[selected];
+  document.querySelectorAll('[data-need]').forEach(b => { b.disabled = !j || (b.dataset.need === 'mission' && !j.mission) || (b.dataset.need === 'manual' && !j.manual); });
+  $('showHiddenBtn').disabled = !st?.hidden;
+}
+$('jobs').addEventListener('click', e => {
+  const tr = e.target.closest('tr[data-id]'); if (!tr) return;
+  selected = tr.dataset.id; // only move the highlight: rebuilding the rows would swallow a double click
+  $('jobs').querySelectorAll('tr.sel').forEach(r => r.classList.remove('sel')); tr.classList.add('sel');
+  jobButtons();
+});
+$('jobs').addEventListener('dblclick', e => { if (e.target.closest('tr[data-id]')) editJob(); });
+$('editBtn').onclick = () => editJob();
+$('doneBtn').onclick = () => act({ type: 'done', id: selected });
+$('hideBtn').onclick = () => act({ type: 'hide', id: selected });
+$('showHiddenBtn').onclick = () => act({ type: 'showHidden' });
+$('addBtn').onclick = () => jobDialog('Add a contract by hand', {}, true, v => act({ type: 'add', ...v }));
+$('deleteBtn').onclick = () => { const j = st.plan.jobs[selected]; if (j && confirm(`Delete the manual contract "${j.title}" (${j.cargo || 'cargo'} to ${j.to})?`)) act({ type: 'deleteManual', id: selected }); };
+$('clearBtn').onclick = () => { if (confirm('Remove all manual fixes, done marks, hidden contracts and manual contracts? The ship choice stays.')) act({ type: 'clear' }); };
+function editJob() {
+  const j = selected && st.plan.jobs[selected];
+  if (!j) return;
+  const id = selected;
+  jobDialog(j.manual ? 'Edit manual contract' : `Fix: ${j.title}`, { title: j.title, cargo: j.cargo, scu: j.scu, from: j.pickedUp && !j.manual ? '(on board)' : j.from, to: j.to }, !!j.manual,
+    v => act({ type: 'edit', id, ...v }), !j.manual && j.pickedUp);
+}
+async function jobDialog(title, v, manual, ok, onBoard = false) {
+  if (!names) { try { names = await api('/api/names'); } catch { names = { places: [], cargo: [] }; } $('placeList').innerHTML = names.places.map(n => `<option value="${esc(n)}">`).join(''); $('cargoList').innerHTML = names.cargo.map(n => `<option value="${esc(n)}">`).join(''); }
+  $('jobTitle').textContent = title;
+  document.querySelectorAll('[data-manual]').forEach(el => { el.hidden = !manual; });
+  for (const k of ['title', 'cargo', 'scu', 'from', 'to']) $('f_' + k).value = v[k] ?? '';
+  $('f_from').disabled = onBoard;
+  $('jobErr').textContent = '';
+  const d = $('jobDialog');
+  d.onclose = null;
+  $('jobForm').onsubmit = async e => {
+    if (e.submitter?.value !== 'ok') return;
+    e.preventDefault();
+    const out = Object.fromEntries(['title', 'cargo', 'scu', 'from', 'to'].map(k => [k, $('f_' + k).value.trim()]));
+    if (onBoard) delete out.from;
+    if (out.scu && !/^\d+$/.test(out.scu)) { $('jobErr').textContent = 'SCU must be a whole number.'; return; }
+    if (manual && !out.to) { $('jobErr').textContent = 'A contract needs a drop-off.'; return; }
+    if (await ok(out)) d.close();
+  };
+  d.showModal();
+  (manual ? $('f_title') : $('f_cargo')).focus();
+}
+
+// ---- game folder ----
+$('gameBtn').onclick = () => {
+  const g = st?.game; if (!g) return;
+  $('folderList').innerHTML = g.folders.length ? g.folders.map((f, i) => `<label><input type="radio" name="folder" value="${i}"${f.active ? ' checked' : ''}> ${esc(f.name)} <small>${esc(f.root)}${f.found ? '' : ' (no game files)'}</small></label>`).join('')
+    : '<small>No game folders found in the standard place.</small>';
+  $('customRoot').value = '';
+  $('customRoot').oninput = () => $('folderList').querySelectorAll('input').forEach(r => { r.checked = false; });
+  $('gameErr').textContent = '';
+  $('gameForm').onsubmit = async e => {
+    if (e.submitter?.value !== 'ok') return;
+    e.preventDefault();
+    const pick = $('folderList').querySelector('input:checked');
+    const root = $('customRoot').value.trim() || (pick ? g.folders[+pick.value].root : '');
+    if (!root) { $('gameErr').textContent = 'Pick a folder or paste its path.'; return; }
+    try { setState(await api('/api/act', { type: 'gameFolder', root })); $('gameDialog').close(); }
+    catch (err) { $('gameErr').textContent = err.message; }
+  };
+  $('gameDialog').showModal();
+};
+
+// ---- cargo access / off grid ----
+$('accessBtn').onclick = () => {
+  const ship = st?.ships.find(x => x.slug === st.ship);
+  if (!ship) return flash('Choose your ship first.');
+  const saved = st.shipSettings?.access || [], off = st.shipSettings?.offGrid || {};
+  $('accessTitle').textContent = `Cargo access: ${ship.name}`;
+  const defaults = g => (g.external ? [...FACES] : ['rear']);
+  const openOf = (g, i) => { const l = String(saved[i] || '').split(',').map(f => f.trim()).filter(f => FACES.includes(f)); return l.length ? l : defaults(g); };
+  $('gridRows').innerHTML = ship.grids.map((g, i) => `<div class="grid-row" data-grid="${i}"><span class="name">Grid ${i + 1}: ${g.w}×${g.h}×${g.l}, ${g.scu} SCU, max ${g.maxBox}${g.external ? ', external' : ''}</span>`
+    + FACES.map(f => `<label><input type="checkbox" data-face="${f}"${openOf(g, i).includes(f) ? ' checked' : ''}> ${f[0].toUpperCase() + f.slice(1)}</label>`).join('') + '</div>').join('');
+  $('offRows').innerHTML = OFF.map(b => `<label>${b} SCU <input type="number" min="0" max="99" step="1" data-off="${b}" value="${Math.min(99, +off[b] || 0)}"></label>`).join('');
+  const rows = () => [...$('gridRows').querySelectorAll('[data-grid]')];
+  const check = () => {
+    const ext = rows().some(r => [...r.querySelectorAll('[data-face]')].every(c => c.checked));
+    $('offRows').querySelectorAll('input').forEach(n => { n.disabled = ext; });
+    const total = [...$('offRows').querySelectorAll('input')].reduce((t, n) => t + (Math.max(0, Math.floor(+n.value || 0)) * +n.dataset.off), 0);
+    $('offNote').textContent = ext ? 'Not possible: this ship has an external grid (open on every side). The saved spots are kept.' : `Off grid: ${total} SCU on top of the grids' ${ship.capacity} SCU.`;
+    $('offNote').className = ext ? 'bad' : '';
+  };
+  $('accessForm').oninput = check; check();
+  $('sameBtn').onclick = () => { const first = rows()[0]; rows().forEach(r => FACES.forEach(f => { r.querySelector(`[data-face="${f}"]`).checked = first.querySelector(`[data-face="${f}"]`).checked; })); check(); };
+  $('defaultsBtn').onclick = () => { rows().forEach((r, i) => FACES.forEach(f => { r.querySelector(`[data-face="${f}"]`).checked = defaults(ship.grids[i]).includes(f); })); check(); };
+  $('accessErr').textContent = '';
+  $('accessForm').onsubmit = async e => {
+    if (e.submitter?.value !== 'ok') return;
+    e.preventDefault();
+    const access = rows().map(r => FACES.filter(f => r.querySelector(`[data-face="${f}"]`).checked).join(','));
+    const offGrid = Object.fromEntries([...$('offRows').querySelectorAll('input')].map(n => [n.dataset.off, Math.max(0, Math.min(99, Math.floor(+n.value || 0)))]).filter(([, n]) => n > 0));
+    if (await act({ type: 'shipSettings', access, offGrid })) {
+      $('accessDialog').close();
+      if (access.some(a => !a)) flash('A grid with no open side uses its default (rear, or every side if external).');
+    }
+  };
+  $('accessDialog').showModal();
+};
+
+addEventListener('pagehide', () => navigator.sendBeacon('/bye?t=' + TOKEN));
+poll();
+setInterval(poll, 1500);
+</script>
+</body>
+</html>

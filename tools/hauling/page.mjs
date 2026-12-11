@@ -10,17 +10,18 @@ export const stopColour = i => PALETTE[i % PALETTE.length];
 export const CHART_ACTIONS = { toggle: 'HAULING', scan: 'SCAN' };
 export const ACTIONS = { toggle: 'CHART', next: 'NEXT ▸', prev: '◂ PREV', page: 'CARGO/STOPS', layerUp: 'LAYER ▲', layerDown: 'LAYER ▼', done: 'DONE', scan: 'SCAN' };
 
-function css(S) {
+// H: page height (the MFD is square); frame false: no room kept for the bezel labels (the desktop planner window).
+function css(S, H = S, frame = true) {
   const f = n => Math.round(S / n);
-  return `*{box-sizing:border-box;margin:0}html,body{width:${S}px;height:${S}px;overflow:hidden;background:#000}
+  return `*{box-sizing:border-box;margin:0}html,body{width:${S}px;height:${H}px;overflow:hidden;background:#000}
 body{position:relative;font-family:"Bahnschrift","Segoe UI",Arial,sans-serif;color:#7dff8f;letter-spacing:.02em}
 .bz{position:absolute;font-size:${f(46)}px;font-weight:600;color:#7dff8f;white-space:nowrap}
 .bz.top{top:${f(90)}px;transform:translateX(-50%)}.bz.bot{bottom:${f(90)}px;transform:translateX(-50%)}
 .bz.lft{left:${f(90)}px;transform:translateY(-50%)}.bz.rgt{right:${f(90)}px;transform:translateY(-50%)}
-.main{position:absolute;left:${f(7.5)}px;right:${f(7.5)}px;top:${f(13)}px;bottom:${f(13)}px;display:flex;flex-direction:column;gap:${f(160)}px}
+.main{position:absolute;${frame ? `left:${f(7.5)}px;right:${f(7.5)}px;top:${f(13)}px;bottom:${f(13)}px` : `left:${f(50)}px;right:${f(50)}px;top:${f(60)}px;bottom:${f(60)}px`};display:flex;flex-direction:column;gap:${f(160)}px}
 .hd{display:flex;justify-content:space-between;font-size:${f(42)}px;color:#2f9e4a;border-bottom:1px solid #1d5a2a;padding-bottom:${f(200)}px}
 .hd b{color:#7dff8f;font-weight:600}
-.st{border:1px solid transparent;border-radius:4px;padding:${f(256)}px ${f(150)}px;display:flex;flex-direction:column;gap:2px}
+.st[data-stop]{cursor:pointer}.st{border:1px solid transparent;border-radius:4px;padding:${f(256)}px ${f(150)}px;display:flex;flex-direction:column;gap:2px}
 .st.sel{border-color:#7dff8f;background:#06200c}
 .st .nm{display:flex;justify-content:space-between;align-items:baseline;font-size:${f(34)}px;font-weight:600}
 .st .nm small{font-size:${f(52)}px;color:#3f7a49;font-weight:400}
@@ -67,8 +68,8 @@ function bezel(S, labels, markers, spacing) {
   return { html: h, loose };
 }
 
-function page(S, title, body) {
-  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>${css(S)}</style></head><body>${body}</body></html>`;
+function page(S, title, body, H = S, frame = true) {
+  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>${css(S, H, frame)}</style></head><body>${body}</body></html>`;
 }
 
 // Lots with the same cargo (and, when loading, the same destination) are summed into one line.
@@ -99,12 +100,13 @@ export function contractStops(plan) {
 }
 
 // view: { page: 'stops'|'cargo', stop, layer }. labels: { buttonN: text }.
-export function buildHaulingPage({ plan, view = { page: 'stops', stop: 0, layer: 0 }, labels = {}, markers = [], spacing = DEFAULT_SPACING, size = 768, title = 'HAULING', note = '' }) {
-  const S = size;
+export function buildHaulingPage({ plan, view = { page: 'stops', stop: 0, layer: 0 }, labels = {}, markers = [], spacing = DEFAULT_SPACING, size = 768, height = size, frame = true, title = 'HAULING', note = '' }) {
+  const S = size, H = height;
+  const page_ = (t, body) => page(S, t, body, H, frame);
   const bz = bezel(S, labels, markers, clampSpacing(spacing));
   const ship = plan?.ship ? plan.ship.name + (plan.ship.offGrid ? ` +${plan.ship.offGrid.scu} off grid` : '') : plan?.capacity ? `${plan.capacity} SCU hold` : 'no ship chosen';
   if (!plan || !plan.stops.length) {
-    return page(S, title, `${bz.html}<div class="main"><div class="hd"><span><b>${esc(title)}</b> · ${esc(ship)}</span><span>${esc(note)}</span></div>
+    return page_(title, `${bz.html}<div class="main"><div class="hd"><span><b>${esc(title)}</b> · ${esc(ship)}</span><span>${esc(note)}</span></div>
       <div class="empty"><h1>No active hauling contracts</h1>Accept a hauling contract in game; it appears here automatically.${plan?.errors?.length ? `<br><br>${esc(plan.errors[0])}` : ''}</div>
       ${bz.loose.length ? `<div class="ft">${bz.loose.map(esc).join(' · ')}</div>` : ''}</div>`);
   }
@@ -122,10 +124,10 @@ export function buildHaulingPage({ plan, view = { page: 'stops', stop: 0, layer:
   const seq = contractStops(plan);
   const foot = `<div class="ft">${seq ? `<div>${esc(seq)}</div>` : ''}${warn.map(w => `<div class="w">${esc(w)}</div>`).join('')}${bz.loose.length ? `<div>${bz.loose.map(esc).join(' · ')}</div>` : ''}${note ? `<div>${esc(note)}</div>` : ''}</div>`;
 
-  if (view.page === 'cargo') return page(S, title, bz.html + `<div class="main">${head}${cargoBody(S, plan, sel, view.layer || 0)}${foot}</div>`);
+  if (view.page === 'cargo') return page_(title, bz.html + `<div class="main">${head}${cargoBody(S, plan, sel, view.layer || 0, H, frame)}${foot}</div>`);
 
   // STOPS: as many stops as fit (about 20 text lines), starting one before the selected stop.
-  const budget = 25 - warn.length - (bz.loose.length ? 1 : 0) - (seq ? 1 : 0);
+  const budget = Math.floor((frame ? 25 : 30) * H / S) - warn.length - (bz.loose.length ? 1 : 0) - (seq ? 1 : 0);
   let first = Math.max(0, sel - 1), last = first, used = 0;
   while (last < plan.stops.length && (last === first || used + stopLines(plan, plan.stops[last]) <= budget)) used += stopLines(plan, plan.stops[last++]);
   while (first > 0 && used + stopLines(plan, plan.stops[first - 1]) <= budget) used += stopLines(plan, plan.stops[--first]);
@@ -135,21 +137,21 @@ export function buildHaulingPage({ plan, view = { page: 'stops', stop: 0, layer:
     const over = plan.loading?.[i]?.offGridScu ?? Math.max(0, s.onBoard - (gridCap || Infinity));
     const cap = gridCap ? ` · hold ${s.onBoard}/${gridCap}${over > 0 ? ` <span style="color:#ffa94d">(${over} off grid)</span>` : ''}` : '';
     const leg = i === 0 ? 'start' : s.legKnown === false ? '? km' : fmtDist(s.legKm);
-    return `<div class="st${i === sel ? ' sel' : ''}"><div class="nm"><span><span class="no" style="background:${stopColour(i)}">${i + 1}</span>${esc(s.place.name)}${s.place.known ? '' : ' ?'}</span><small>${esc(leg)}${cap}</small></div>${items(plan, s.unload, 'dn')}${items(plan, s.load, 'up')}</div>`;
+    return `<div class="st${i === sel ? ' sel' : ''}" data-stop="${i}"><div class="nm"><span><span class="no" style="background:${stopColour(i)}">${i + 1}</span>${esc(s.place.name)}${s.place.known ? '' : ' ?'}</span><small>${esc(leg)}${cap}</small></div>${items(plan, s.unload, 'dn')}${items(plan, s.load, 'up')}</div>`;
   }).join('');
   const more = (first > 0 ? `▲ ${first} more · ` : '') + (last < plan.stops.length ? `▼ ${plan.stops.length - last} more` : '');
-  return page(S, title, bz.html + `<div class="main">${head}${shown}${more ? `<div class="more">${more.replace(/ · $/, '')}</div>` : ''}${foot}</div>`);
+  return page_(title, bz.html + `<div class="main">${head}${shown}${more ? `<div class="more">${more.replace(/ · $/, '')}</div>` : ''}${foot}</div>`);
 }
 
 // CARGO: the hold after loading at the selected stop (or the next stop that loads), top-down, one layer at a time.
-function cargoBody(S, plan, sel, layer) {
+function cargoBody(S, plan, sel, layer, H = S, frame = true) {
   if (!plan.loading) return `<div class="empty"><h1>No cargo grid</h1>Choose your ship in the MFD charts window (Hauling tab).</div>`;
   let at = sel;
   while (at < plan.stops.length && !plan.stops[at].load.length) at++;
   if (at >= plan.stops.length) at = sel;
   const L = plan.loading[at], stop = plan.stops[at];
   const grids = plan.ship.grids, maxH = Math.max(...grids.map(g => g.h)), y = Math.min(Math.max(0, layer), maxH - 1);
-  const area = { w: S * 0.42, h: S * 0.52 };
+  const area = frame ? { w: S * 0.42, h: H * 0.52 } : { w: S * 0.5, h: H * 0.7 };
   const cols = Math.ceil(Math.sqrt(grids.length)), rows = Math.ceil(grids.length / cols);
   const scale = Math.min(...grids.map(g => Math.min((area.w - cols * 12) / cols / g.w, (area.h - rows * 30) / rows / g.l)), S / 14);
   const OPEN = '4px solid #ffd166', SHUT = '2px solid #2f9e4a';

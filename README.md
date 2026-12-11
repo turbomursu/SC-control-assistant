@@ -9,6 +9,9 @@ Keep its console window open. The app opens at **http://127.0.0.1:4173**.
 Close the console or press Ctrl+C to stop it. Running the launcher again opens the
 existing app if it is already running.
 
+Only hauling? Double-click **Hauling Planner.cmd** instead (see
+[Hauling planner without MFDs](#hauling-planner-without-mfds)).
+
 Requires Node.js 22+ (already available on this machine) and a modern browser.
 No Copilot, account, internet connection, build step or npm install is needed to
 use the app. `npm start` also starts it. Set `SC_EDITOR_PORT` to change the port.
@@ -298,6 +301,38 @@ The watcher renders `hauling-l.png` and `hauling-r.png` next to the charts and
 keeps them current; `view.json` holds what each MFD shows. `--no-hauling`
 turns the planner off. Not included: rewards, time limits, fuel, and
 quantum-travel routes.
+
+#### Hauling planner without MFDs
+
+Double-click **Hauling Planner.cmd** for the planner on its own, in one window
+(a Microsoft Edge app window, no MFDs or MFD charts needed). It keeps the plan
+current from `Game.log` the same way and shows:
+
+- **Route and cargo:** the stops on the left and the loading plan on the right.
+  Click a stop (or use the arrow keys) to see what to load there; Page Up /
+  Page Down change the cargo layer. **Mark stop done** does what the MFD's DONE
+  button does.
+- **Contracts:** the same list and fixes as the MFD charts window's Contracts
+  tab (edit, done, hide, add by hand, delete, clear).
+- **Ship**, **Cargo access / off grid…** and **Scan mobiGlas in 5 s** (switch to
+  the game before the countdown ends; the scan reads the screen the game is on).
+
+It uses the same files in `data\hauling` as the MFD charts window, so both can
+run at once and see each other's changes. The window runs on `127.0.0.1` only,
+behind a token made at each start; its Edge profile is `data\hauling\window`
+and its log `data\hauling\desktop\app.log`. Closing the window ends it;
+starting it again while it runs opens another window on the same planner.
+
+**Installer:** `node tools/release/build-hauling.mjs` builds the planner on its own
+for other computers into `dist\hauling-planner`: a per-user installer
+(`SC-Hauling-Planner-Setup-<version>.exe`, no administrator rights needed), a
+portable zip, the install instructions (`tools\release\INSTALL.md`) and SHA-256
+sums. It bundles this computer's `node.exe`, compiles the launcher and installer
+(`tools\release\launcher.cs`, `setup.cs`) with the C# compiler that comes with
+Windows, and runs the packaged planner once before zipping it. The version is in
+`tools\release\hauling-version.json`. Installed copies keep their data in
+`%LOCALAPPDATA%\SC Hauling Planner` and choose the game folder with the window's
+**Game** button.
 
 ## Bindings editor
 
