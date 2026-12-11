@@ -6,8 +6,9 @@ import { planRoute } from '../tools/hauling/route.mjs';
 import { splitBoxes, planLoading, offGridSpots } from '../tools/hauling/packing.mjs';
 import { buildHaulPlan, gridAccess } from '../tools/hauling/plan.mjs';
 import { parseScan, attachScan, objectiveTexts } from '../tools/hauling/scan.mjs';
-import { buildHaulingPage, fmtDist } from '../tools/hauling/page.mjs';
+import { buildHaulingPage, fmtDist, contractStops } from '../tools/hauling/page.mjs';
 import { makeHidParser } from '../tools/hauling/buttons.mjs';
+import { toggleViews } from '../tools/hauling/hauling.mjs';
 
 const LOG = fs.readFileSync(new URL('./fixtures/game-log-hauling.log', import.meta.url), 'utf8');
 const A = 'd4b691b4-aa4d-4dae-9348-4a2b7e32e1a8'; // Port Tressler: Waste delivered, Scrap on board
@@ -240,6 +241,8 @@ test('MFD pages: stops with bezel labels, the cargo hold, and an empty state', (
   const labels = { button1: 'NEXT ▸', button7: 'SCAN', button3: 'DONE' };
   const html = buildHaulingPage({ plan, view: { page: 'stops', stop: 0, layer: 0 }, labels, markers, title: 'MFD LEFT' });
   expect(html).toContain('Everus Harbor');
+  expect(html).toMatch(/\d+ contracts · /);
+  expect(html).not.toContain(`>${plan.contracts.length} contracts`); // the manual contract counts too
   expect(html).toContain('▲ 40 SCU</span> Scrap → Port Tressler');
   expect(html).toMatch(/class="bz top"[^>]*>NEXT ▸</);
   expect(html).toMatch(/bottom:\d+px;left:\d+px[^>]*>▲ SCAN</);
@@ -281,4 +284,60 @@ test('button chart labels the hauling buttons next to game bindings', async () =
   expect(html).toMatch(/<i>APP<\/i><b style="background:#ffa94d"><\/b>SCAN/);
   expect(html).toContain('STARMAP'); // the game binding on the same button stays
   expect(bound.js5_button1).toHaveLength(1); // the caller's bindings are not changed
+});
+
+test('Show / hide hauling switches both MFDs, following the one pressed', () => {
+  const both = { 'mfd-l': { page: 'chart', last: 'cargo', stop: 2 }, 'mfd-r': { page: 'chart', last: 'stops' } };
+  const on = toggleViews(both, 'mfd-r');
+  expect(on['mfd-l']).toMatchObject({ page: 'cargo', stop: 2 });
+  expect(on['mfd-r'].page).toBe('stops');
+  const off = toggleViews(on, 'mfd-l');
+  expect(off['mfd-l']).toMatchObject({ page: 'chart', last: 'cargo' });
+  expect(off['mfd-r']).toMatchObject({ page: 'chart', last: 'stops' });
+  // one already on hauling (chosen in the window): pressing on the other turns hauling on for both
+  const mixed = toggleViews({ 'mfd-l': { page: 'stops' }, 'mfd-r': { page: 'chart' } }, 'mfd-r');
+  expect([mixed['mfd-l'].page, mixed['mfd-r'].page]).toEqual(['stops', 'stops']);
+});
+
+test('several pickups for one drop-off: a lot per pickup, all routed before the drop-off, and each contract lettered', () => {
+  const P = '4bc77001-7622-4981-b295-6af74c18ad00', M = '70cd551a-85ed-4849-b49c-4643c4f9ad6b';
+  const ob = (id, more = {}) => ({ id, ...objectiveInfo(id), pos: null, state: 'pending', done: null, total: null, cargo: null, unit: null, place: null, ...more });
+  const mission = (p0 = {}, drop = {}) => ({ [M]: { id: M, title: 'Rookie Rank - Extra Small Cargo Haul', contract: 'HaulCargo', generator: 'x', state: 'active', objectives: {
+    [`pickup_${P}_0`]: ob(`pickup_${P}_0`, p0), [`pickup_${P}_1`]: ob(`pickup_${P}_1`),
+    [`dropoff_${P}_0`]: ob(`dropoff_${P}_0`, { done: 0, total: 7, cargo: 'Waste', unit: 'SCU', place: 'Everus Harbor', ...drop }) } } });
+  const w = { ...wiki, places: [...wiki.places,
+    { id: 'l5', name: 'HUR-L5 High Course Station', type: 'Station', system: 'stanton', x: 2.4e9, y: 0, z: 0 },
+    { id: 'l1', name: 'HUR-L1 Green Glade Station', type: 'Station', system: 'stanton', x: 2.2e9, y: 0, z: 0 }] };
+  const scans = { [M]: { deliveries: [{ done: 0, total: 7, unit: 'SCU', cargo: 'Waste', to: 'Everus Harbor' }],
+    collects: [{ cargo: 'Waste', from: 'HUR-L5 High Course Station' }, { cargo: 'Waste', from: 'HUR-L1 Green Glade Station' }] } };
+  const plan = buildHaulPlan({ missions: mission(), wiki: w, resolveAll: null, scans });
+  const lots = Object.values(plan.jobs);
+  expect(lots.map(j => [j.from, j.scu, j.estimated, j.tag])).toEqual([
+    ['HUR-L5 High Course Station', 4, true, 'A'], ['HUR-L1 Green Glade Station', 3, true, 'A']]);
+  // On a line L5 (2.4) – L1 (2.2) – Everus Harbor (2.0): both pickups, then the drop-off.
+  expect(plan.stops.map(s => s.place.name)).toEqual(['HUR-L5 High Course Station', 'HUR-L1 Green Glade Station', 'Everus Harbor']);
+  expect(plan.stops[2].unload.length).toBe(2);
+  // First pickup done and 4 SCU delivered: only the second lot is left.
+  const later = buildHaulPlan({ missions: mission({ state: 'complete' }, { done: 4 }), wiki: w, resolveAll: null, scans });
+  expect(Object.values(later.jobs).map(j => [j.from, j.scu])).toEqual([['HUR-L1 Green Glade Station', 3]]);
+  // A lot's SCU fixed in the window replaces the guess.
+  const id = Object.keys(plan.jobs)[0];
+  const fixed = buildHaulPlan({ missions: mission(), wiki: w, resolveAll: null, scans, overrides: { amounts: { [id]: { scu: 5 } } } });
+  expect(fixed.jobs[id]).toMatchObject({ scu: 5, estimated: false });
+  const html = buildHaulingPage({ plan });
+  expect(html).toContain('<span class="tg">A</span>');
+  expect(html).toContain('~4 SCU');
+  expect(contractStops(plan)).toBe('A 1→2→3');
+});
+
+test('route: with too many stops to try every order, moving stops still finds a short route', () => {
+  const pts = Array.from({ length: 14 }, (_, i) => place('p' + i, Math.round(Math.sin(i * 7.3) * 900 + 1000) * km));
+  const jobs = Array.from({ length: 7 }, (_, i) => ({ id: 'J' + i, scu: 1, from: pts[2 * i], to: pts[2 * i + 1] }));
+  const exact = planRoute(jobs);
+  const cut = planRoute(jobs, { maxNodes: 30 });
+  expect(exact.exact).toBe(true);
+  expect(cut.exact).toBe(false);
+  expect(cut.totalKm).toBeLessThanOrEqual(exact.totalKm * 1.15);
+  const order = cut.stops.flatMap(s => [...s.load.map(id => '+' + id), ...s.unload.map(id => '-' + id)]);
+  for (const j of jobs) expect(order.indexOf('+' + j.id)).toBeLessThan(order.indexOf('-' + j.id));
 });

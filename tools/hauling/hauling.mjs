@@ -23,6 +23,15 @@ import { startButtons } from './buttons.mjs';
 export const DEVS = { 'mfd-l': { file: 'hauling-l', title: 'MFD LEFT' }, 'mfd-r': { file: 'hauling-r', title: 'MFD RIGHT' } };
 const readJson = (file, fallback) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return fallback; } };
 const writeJson = (file, value) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file + '.tmp', JSON.stringify(value, null, 1)); fs.renameSync(file + '.tmp', file); };
+// Show / hide hauling: the pressed MFD decides. Hauling on shows each MFD's own last page (stops or cargo); off shows the charts.
+export function toggleViews(views, dev) {
+  const show = (views[dev]?.page || 'chart') === 'chart';
+  return Object.fromEntries(Object.entries(views).map(([d, v]) => {
+    const on = (v.page || 'chart') !== 'chart';
+    if (show) return [d, on ? v : { ...v, page: v.last || 'stops' }];
+    return [d, on ? { ...v, page: 'chart', last: v.page } : v];
+  }));
+}
 const stamp = p => { try { const s = fs.statSync(p); return `${s.mtimeMs}:${s.size}`; } catch { return 'missing'; } };
 
 export function createHauling({ app, out, render, log = (_text) => {}, buttons = true }) {
@@ -112,7 +121,11 @@ export function createHauling({ app, out, render, log = (_text) => {}, buttons =
     if (!action) return;
     const v = viewOf(dev), stops = plan?.stops.length || 0;
     const maxLayer = Math.max(1, ...(plan?.ship?.grids || []).map(g => g.h)) - 1;
-    if (action === 'toggle') setView(dev, v.page === 'chart' ? { page: v.last || 'stops' } : { page: 'chart', last: v.page });
+    if (action === 'toggle') { // both MFDs switch together, following the one pressed
+      const next = toggleViews(Object.fromEntries(Object.keys(DEVS).map(d => [d, viewOf(d)])), dev);
+      for (const d of Object.keys(DEVS)) setView(d, next[d]);
+      for (const d of Object.keys(DEVS)) if (d !== dev) renderDev(d).catch(e => log(e.message));
+    }
     else if (action === 'scan') { scan(dev).then(() => update(null)).catch(() => {}); return; }
     else if (v.page === 'chart') return; // navigation works only while the hauling page is shown
     else if (action === 'next') setView(dev, { stop: Math.min(stops - 1, v.stop + 1), layer: 0 });

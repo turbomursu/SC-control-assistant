@@ -238,9 +238,17 @@ its button chart.
 - **The route** visits each place once where possible. Stops of different
   contracts mix freely; the only rule is that a contract's pickup comes before
   its drop-off. Each stop unloads before it loads, and the hold never holds
-  more than the ship's SCU. Up to about a dozen stops the order is the shortest;
-  above that it is a good guess (shown as approximate). Distances are straight
-  lines between places (`jump` for another system), not flight paths.
+  more than the ship's SCU. Contracts with several stops (one pickup to several
+  drop-offs, or several pickups to one drop-off) are routed stop by stop, mixed
+  with every other contract. Up to about a dozen stops the order is the
+  shortest; above that it is the best order found, improved by moving single
+  stops (shown as approximate). Distances are straight lines between places
+  (`jump` for another system), not flight paths.
+- **Contracts are lettered** A, B, C… on the STOPS page and in the window, and
+  the footer lists each contract's stops in order (`A 1→3 · B 2→4→5`). The game
+  does not say how much each pickup of a several-pickups contract hands out, so
+  the total is shared evenly and shown with `~` (`~4 SCU`) until you set a lot's
+  SCU in the window.
 - **The loading plan** uses the boxes the freight elevator hands out: each
   delivery on its own (contracts and deliveries are never combined), biggest
   boxes first up to the contract's container limit, so 8 SCU at max 4 is 2×4 and
@@ -276,7 +284,9 @@ In the tab:
 - **MFD buttons:** click a box, then press the MFD button to use for that
   action: Show / hide hauling, Next stop, Previous stop, Stops / cargo page,
   Cargo layer up / down, Mark stop done and Scan mobiGlas contract. Each MFD has
-  its own buttons, stop and page. A button that is also bound in the active game
+  its own buttons, stop and page. Show / hide hauling switches both MFDs at
+  once: each returns to its own last page (stops or cargo), or both go back to
+  the button charts. A button that is also bound in the active game
   profile is marked, because the game reacts to it too. The buttons are read with
   the app's read-only HID reader while the window runs; navigation buttons only
   act while the MFD shows the planner. The planner pages label them on the bezel;

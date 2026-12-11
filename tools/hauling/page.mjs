@@ -34,6 +34,7 @@ body{position:relative;font-family:"Bahnschrift","Segoe UI",Arial,sans-serif;col
 .cells{position:relative;box-sizing:content-box;border:2px solid #2f9e4a;background:#031006}
 .bx{position:absolute;border:1px solid #000;display:flex;align-items:center;justify-content:center;color:#000;font-weight:700;overflow:hidden}
 .bx.old{opacity:.45}.door{color:#ffd166;font-size:${f(56)}px}
+.tg{display:inline-block;min-width:1.3em;text-align:center;border:1px solid #2f9e4a;border-radius:3px;color:#7dff8f;font-size:.85em;margin-right:.35em;padding:0 .15em}
 .req{font-size:${f(50)}px;color:#b7f5c0}
 .cg{display:flex;gap:${f(40)}px;flex:1;min-height:0}.cg .grids{flex:0 0 auto;justify-content:flex-start}
 .reqs{flex:1;display:flex;flex-direction:column;gap:${f(160)}px;min-width:0}.rh{font-size:${f(52)}px;color:#2f9e4a}`;
@@ -75,18 +76,27 @@ function lots(plan, ids, dir) {
   const rows = new Map();
   for (const id of ids) {
     const j = plan.jobs[id] || {};
-    const key = `${j.cargo}|${dir === 'up' ? j.to : ''}|${j.unit}`;
-    const r = rows.get(key) || { cargo: j.cargo, to: j.to, unit: j.unit, scu: 0, unknown: false };
+    const key = `${j.tag}|${j.cargo}|${dir === 'up' ? j.to : ''}|${j.unit}`;
+    const r = rows.get(key) || { tag: j.tag, cargo: j.cargo, to: j.to, unit: j.unit, scu: 0, unknown: false, estimated: false };
     if (j.scu == null) r.unknown = true; else r.scu += j.scu;
+    if (j.estimated) r.estimated = true;
     rows.set(key, r);
   }
   return [...rows.values()];
 }
 const items = (plan, ids, dir) => lots(plan, ids, dir).map(r => {
-  const amount = r.unknown ? (r.scu ? `${r.scu}+? SCU` : '? SCU') : `${r.scu} ${r.unit === 'boxes' ? 'boxes' : 'SCU'}`;
-  return `<div class="it"><span class="${dir}">${dir === 'dn' ? '▼' : '▲'} ${esc(amount)}</span> ${esc(r.cargo || 'cargo')}${dir === 'up' ? ` → ${esc(r.to)}` : ''}</div>`;
+  const amount = r.unknown ? (r.scu ? `${r.scu}+? SCU` : '? SCU') : `${r.estimated ? '~' : ''}${r.scu} ${r.unit === 'boxes' ? 'boxes' : 'SCU'}`;
+  return `<div class="it">${r.tag ? `<span class="tg">${esc(r.tag)}</span>` : ''}<span class="${dir}">${dir === 'dn' ? '▼' : '▲'} ${esc(amount)}</span> ${esc(r.cargo || 'cargo')}${dir === 'up' ? ` → ${esc(r.to)}` : ''}</div>`;
 }).join('');
 const stopLines = (plan, s) => 1.6 + lots(plan, s.unload, 'dn').length + lots(plan, s.load, 'up').length;
+
+// Each contract's stops in route order, e.g. "A 1→3 · B 2→4→5" (contracts with a single lot from one stop to the next too).
+export function contractStops(plan) {
+  const byTag = new Map();
+  plan.stops.forEach((s, i) => { for (const id of s.unload.concat(s.load)) { const t = plan.jobs[id]?.tag; if (t) (byTag.get(t) || byTag.set(t, new Set()).get(t)).add(i + 1); } });
+  if (byTag.size < 2 && ![...byTag.values()].some(v => v.size > 2)) return '';
+  return [...byTag].sort((a, b) => a[0].length - b[0].length || a[0].localeCompare(b[0])).map(([t, v]) => `${t} ${[...v].sort((a, b) => a - b).join('→')}`).join(' · ');
+}
 
 // view: { page: 'stops'|'cargo', stop, layer }. labels: { buttonN: text }.
 export function buildHaulingPage({ plan, view = { page: 'stops', stop: 0, layer: 0 }, labels = {}, markers = [], spacing = DEFAULT_SPACING, size = 768, title = 'HAULING', note = '' }) {
@@ -99,19 +109,23 @@ export function buildHaulingPage({ plan, view = { page: 'stops', stop: 0, layer:
       ${bz.loose.length ? `<div class="ft">${bz.loose.map(esc).join(' · ')}</div>` : ''}</div>`);
   }
   const sel = Math.min(Math.max(0, view.stop || 0), plan.stops.length - 1);
-  const head = `<div class="hd"><span><b>${esc(title)}</b> · ${esc(ship)}</span><span>${plan.contracts.length} contract${plan.contracts.length === 1 ? '' : 's'} · ${esc(fmtDist(plan.totalKm))}</span></div>`;
+  // Game.log contracts plus ones added by hand (each manual entry is its own contract).
+  const nContracts = plan.contracts.length + new Set(Object.values(plan.jobs || {}).filter(j => j.manual && !j.done).map(j => j.tag || j.manual)).size;
+  const head = `<div class="hd"><span><b>${esc(title)}</b> · ${esc(ship)}</span><span>${nContracts} contract${nContracts === 1 ? '' : 's'} · ${esc(fmtDist(plan.totalKm))}</span></div>`;
   const warn = [];
   const unknownScu = plan.flags.filter(f => f.kind === 'unknown-scu').length;
   if (unknownScu) warn.push(`${unknownScu} lot${unknownScu === 1 ? '' : 's'} without SCU — scan the contract in mobiGlas or fix it in the window`);
   const unknownPlace = plan.flags.filter(f => f.kind === 'unknown-place').length;
   if (unknownPlace) warn.push(`${unknownPlace} place${unknownPlace === 1 ? '' : 's'} not on the starmap — fix in the window`);
   for (const f of plan.flags.filter(f => f.kind === 'over-capacity')) warn.push(`${plan.jobs[f.job]?.cargo || 'A lot'} needs ${f.trips} trips`);
-  const foot = `<div class="ft">${warn.map(w => `<div class="w">${esc(w)}</div>`).join('')}${bz.loose.length ? `<div>${bz.loose.map(esc).join(' · ')}</div>` : ''}${note ? `<div>${esc(note)}</div>` : ''}</div>`;
+  if (plan.stops.some(s => s.load.concat(s.unload).some(id => plan.jobs[id]?.estimated))) warn.push('~ SCU: split between pickups by guess — fix a lot in the window');
+  const seq = contractStops(plan);
+  const foot = `<div class="ft">${seq ? `<div>${esc(seq)}</div>` : ''}${warn.map(w => `<div class="w">${esc(w)}</div>`).join('')}${bz.loose.length ? `<div>${bz.loose.map(esc).join(' · ')}</div>` : ''}${note ? `<div>${esc(note)}</div>` : ''}</div>`;
 
   if (view.page === 'cargo') return page(S, title, bz.html + `<div class="main">${head}${cargoBody(S, plan, sel, view.layer || 0)}${foot}</div>`);
 
   // STOPS: as many stops as fit (about 20 text lines), starting one before the selected stop.
-  const budget = 25 - warn.length - (bz.loose.length ? 1 : 0);
+  const budget = 25 - warn.length - (bz.loose.length ? 1 : 0) - (seq ? 1 : 0);
   let first = Math.max(0, sel - 1), last = first, used = 0;
   while (last < plan.stops.length && (last === first || used + stopLines(plan, plan.stops[last]) <= budget)) used += stopLines(plan, plan.stops[last++]);
   while (first > 0 && used + stopLines(plan, plan.stops[first - 1]) <= budget) used += stopLines(plan, plan.stops[--first]);

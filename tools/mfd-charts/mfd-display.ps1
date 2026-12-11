@@ -477,8 +477,9 @@ function Update-Hauling([switch]$Force) {
       $status = if ($v.done) { 'Done (marked)' } elseif ($v.pickedUp) { 'On board' } else { 'To pick up' }
       if ($null -eq $v.scu) { $status += '; SCU unknown' } elseif ($v.scanned) { $status += '; scanned' }
       if ($v.manual) { $status += '; manual' }
-      $it = New-Object System.Windows.Forms.ListViewItem([string]$v.title)
-      foreach ($t in @($v.cargo, $(if ($null -eq $v.scu) { '?' } else { $v.scu }), $(if ($v.pickedUp) { '(on board)' } else { $v.from }), $v.to, $status)) { $it.SubItems.Add([string]$t) | Out-Null }
+      if ($v.estimated) { $status += "; SCU guessed ($($v.pickups) pickups)" }
+      $it = New-Object System.Windows.Forms.ListViewItem($(if ($v.tag) { "$($v.tag) - $($v.title)" } else { [string]$v.title }))
+      foreach ($t in @($v.cargo, $(if ($null -eq $v.scu) { '?' } elseif ($v.estimated) { "~$($v.scu)" } else { $v.scu }), $(if ($v.pickedUp) { '(on board)' } else { $v.from }), $v.to, $status)) { $it.SubItems.Add([string]$t) | Out-Null }
       $it.Tag = @{ Id = $j.Name; Job = $v }
       if ($v.done) { $it.ForeColor = [System.Drawing.Color]::Gray }
       $jobList.Items.Add($it) | Out-Null

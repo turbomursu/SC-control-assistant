@@ -50,14 +50,24 @@ export function planRoute(jobs, { capacity = null, maxNodes = 200000 } = {}) {
     return [...keys];
   };
   const done = state => state.delivered.size === jobs.length;
+  // Lower bound of what is left: the farthest place still to be visited must be reached from here.
+  const remaining = (state, at) => {
+    let far = 0;
+    for (const j of jobs) {
+      if (state.delivered.has(j.id)) continue;
+      far = Math.max(far, legMetres(at, j.to));
+      if (j.from && !state.onBoard.has(j.id)) far = Math.max(far, legMetres(at, j.from));
+    }
+    return far;
+  };
 
   // Depth-first branch and bound over the next place to visit; greedy order first so a good bound comes early.
   /** @type {any} */
   let best = null, nodes = 0, exact = true;
   const path = [];
   function dfs(state, at, cost) {
-    if (best && cost >= best.cost) return;
-    if (done(state)) { best = { cost, path: path.slice() }; return; }
+    if (done(state)) { if (!best || cost < best.cost) best = { cost, path: path.slice() }; return; }
+    if (best && cost + (at ? remaining(state, at) : 0) >= best.cost) return;
     if (++nodes > maxNodes) { exact = false; return; }
     const next = candidates(state).map(key => ({ key, d: legMetres(at, places.get(key)) })).sort((a, b) => a.d - b.d);
     for (const { key, d } of next) {
@@ -71,6 +81,33 @@ export function planRoute(jobs, { capacity = null, maxNodes = 200000 } = {}) {
   }
   if (jobs.length) dfs(start, null, 0);
   if (!best && jobs.length) flags.push({ kind: 'no-route' });
+
+  // Too many stops to try every order: improve the best order found by moving single stops elsewhere (or-opt).
+  // An order is replayed from the start; it must still deliver everything with every stop doing something.
+  const replay = keys => {
+    let state = start, at = null, cost = 0;
+    const steps = [];
+    for (const key of keys) {
+      const v = visit(state, key);
+      if (!v.unload.length && !v.load.length) return null;
+      const d = legMetres(at, places.get(key));
+      steps.push({ key, unload: v.unload, load: v.load, d });
+      cost += d; state = v; at = places.get(key);
+    }
+    return done(state) ? { cost, path: steps } : null;
+  };
+  if (best && !exact) {
+    for (let round = 0, better = true; better && round < 50; round++) {
+      better = false;
+      const keys = best.path.map(s => s.key);
+      for (let i = 0; i < keys.length && !better; i++) for (let k = 0; k < keys.length && !better; k++) {
+        if (k === i) continue;
+        const moved = keys.slice(); const [x] = moved.splice(i, 1); moved.splice(k, 0, x);
+        const r = replay(moved);
+        if (r && r.cost < best.cost - 1) { best = r; better = true; }
+      }
+    }
+  }
 
   const stops = [];
   const path_ = (best?.path || []).map(s => s.key);
