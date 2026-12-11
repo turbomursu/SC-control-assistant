@@ -665,3 +665,9 @@ controller-viewer tests use mocked browser gamepads, not real hardware.
 Windows runner (which has Edge) for every push and pull request, once the
 repository is pushed to GitHub.
 Runtime itself has no npm dependencies.
+
+## License
+
+GNU General Public License, version 2 only (GPL-2.0-only); the full text is in
+[LICENSE](LICENSE). The SC Hauling Planner release bundles Node.js, which has its own
+license (see `THIRD-PARTY-NOTICES.txt` in the release).

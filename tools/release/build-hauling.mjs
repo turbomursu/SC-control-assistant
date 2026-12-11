@@ -54,6 +54,7 @@ fs.copyFileSync(process.execPath, path.join(STAGE, 'runtime', 'node.exe'));
 
 const install = fs.readFileSync(path.join(HERE, 'INSTALL.md'), 'utf8').replaceAll('{{version}}', VERSION);
 fs.writeFileSync(path.join(STAGE, 'README.txt'), install.replace(/\n/g, '\r\n'));
+fs.writeFileSync(path.join(STAGE, 'LICENSE.txt'), fs.readFileSync(path.join(ROOT, 'LICENSE'), 'utf8').replace(/\r?\n/g, '\r\n')); // GPL-2.0-only
 fs.writeFileSync(path.join(STAGE, 'THIRD-PARTY-NOTICES.txt'), [
   `${NAME} ${VERSION}`, '',
   `runtime\\node.exe is Node.js ${process.version} (https://nodejs.org), Copyright Node.js contributors, released under the`,
