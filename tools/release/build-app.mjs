@@ -86,11 +86,15 @@ step('Start-up test of the packed app');
   fs.rmSync(data, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 }
 
+// Nothing that names this PC's user folder goes into the zip.
+const home = os.homedir().toLowerCase();
+for (const f of files) if (/\.(m?js|html|css|json|ps1|cs|cmd|md|txt)$/.test(f) && fs.readFileSync(path.join(STAGE, f), 'utf8').toLowerCase().includes(home))
+  throw new Error(`${f} contains this PC's user folder (${os.homedir()}).`);
+
 step('Zip');
 const zip = path.join(DIST, `SC-Control-Assistant-${VERSION}.zip`);
-execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
-  `Add-Type -AssemblyName System.IO.Compression.FileSystem; [IO.Compression.ZipFile]::CreateFromDirectory('${STAGE.replace(/'/g, "''")}', '${zip.replace(/'/g, "''")}', [IO.Compression.CompressionLevel]::Optimal, $true)`],
-{ stdio: ['ignore', 'pipe', 'inherit'] });
+// Windows' own tar (bsdtar) writes a standard zip, with forward slashes in the paths.
+execFileSync(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe'), ['-a', '-c', '-f', zip, '-C', WORK, NAME], { stdio: ['ignore', 'pipe', 'inherit'] });
 fs.writeFileSync(path.join(DIST, 'SHA256SUMS.txt'), `${crypto.createHash('sha256').update(fs.readFileSync(zip)).digest('hex')}  ${path.basename(zip)}\n`);
 fs.rmSync(WORK, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 for (const f of fs.readdirSync(DIST)) console.log(`  ${f}  ${(fs.statSync(path.join(DIST, f)).size / 1e6).toFixed(1)} MB`);

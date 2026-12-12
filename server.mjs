@@ -1,6 +1,7 @@
 import http from 'node:http';
 import { readFile, writeFile, mkdir, rename, copyFile, stat, readdir } from 'node:fs/promises';
 import path from 'node:path';
+import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { randomUUID, createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
@@ -23,7 +24,8 @@ const sources = {
 };
 // Layouts exported from the game (Options > Keybindings > Control profiles > Save). Listed for comparison only; never written.
 const mappingsDir = () => process.env.SC_EDITOR_MAPPINGS || gameFiles().mappingsDir;
-const examplesDir = String.raw`C:\Users\hemuli\AppData\Local\Programs\Star Citizen Profile Editor\example-profiles`;
+// The Star Citizen Profile Editor's example layouts, where its installer puts them for this Windows user.
+const examplesDir = path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'Programs', 'Star Citizen Profile Editor', 'example-profiles');
 const referenceSources = () => [
   { id: 'live-export', kind: `Previous ${install().name} export`, path: sources.exported() },
   { id: 'example-twcs', kind: 'Installed editor example; LIVE compatibility unverified', path: path.join(examplesDir, 'layout_Thrustmaster.T.16000M.and.TWCS.modified.xml') },
