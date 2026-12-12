@@ -34,7 +34,10 @@ const files = git('ls-files', '-z').split('\0').filter(f => f && !skip(f));
 for (const f of files) {
   const to = path.join(STAGE, f);
   fs.mkdirSync(path.dirname(to), { recursive: true });
-  fs.writeFileSync(to, execFileSync('git', ['show', `HEAD:${f}`], { cwd: ROOT, maxBuffer: 1 << 28 }));
+  let bytes = execFileSync('git', ['show', `HEAD:${f}`], { cwd: ROOT, maxBuffer: 1 << 28 });
+  // Git stores LF; Windows scripts get CRLF (cmd.exe can misread labels and blocks in LF batch files).
+  if (/\.(cmd|bat|ps1)$/i.test(f)) bytes = Buffer.from(bytes.toString('utf8').replace(/\r?\n/g, '\r\n'), 'utf8');
+  fs.writeFileSync(to, bytes);
 }
 
 step(`Node.js ${process.version} runtime`);
