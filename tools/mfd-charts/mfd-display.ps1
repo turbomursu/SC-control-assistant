@@ -415,12 +415,14 @@ function Get-ViewData {
   if ($st -ne $script:viewCache.Stamp) { $script:viewCache = @{ Stamp = $st; View = (Read-Json $viewFile) } }
   $script:viewCache.View
 }
-function Test-ShowsHauling($r) { $v = Get-ViewData; $d = if ($v) { $v[$devOf[$r]] } else { $null }; [bool]($d -and $d['page'] -in 'stops', 'cargo') }
+# Every planner page (stops, cargo, contracts) shows hauling-l/r.png; only 'chart' shows the button chart.
+$haulPages = 'stops', 'cargo', 'contracts'
+function Test-ShowsHauling($r) { $v = Get-ViewData; $d = if ($v) { $v[$devOf[$r]] } else { $null }; [bool]($d -and $d['page'] -in $haulPages) }
 function Get-RolePng($r) { if (Test-ShowsHauling $r) { Join-Path $out "hauling-$($r.ToLower()).png" } else { $roles[$r].Png } }
 function Set-Shows($r, [bool]$hauling) {
   $v = Read-Json $viewFile; if (-not $v) { $v = [ordered]@{} }
   $d = $v[$devOf[$r]]; if (-not $d) { $d = [ordered]@{ page = 'chart'; stop = 0; layer = 0; last = 'stops' } }
-  if ($hauling -and $d['page'] -eq 'chart') { $d['page'] = $(if ($d['last'] -in 'stops', 'cargo') { $d['last'] } else { 'stops' }) }
+  if ($hauling -and $d['page'] -eq 'chart') { $d['page'] = $(if ($d['last'] -in $haulPages) { $d['last'] } else { 'stops' }) }
   elseif (-not $hauling -and $d['page'] -ne 'chart') { $d['last'] = $d['page']; $d['page'] = 'chart' }
   $v[$devOf[$r]] = $d; Write-Json $viewFile $v
 }
