@@ -383,7 +383,7 @@ $haulDir = Join-Path $app 'data\hauling'
 $overridesFile = Join-Path $haulDir 'overrides.json'; $shipsFile = Join-Path $haulDir 'ship-settings.json'; $planFile = Join-Path $haulDir 'plan.json'
 $viewFile = Join-Path $out 'view.json'; $assignFile = Join-Path $out 'assign.json'
 $devOf = @{ L = 'mfd-l'; R = 'mfd-r' }
-$haulActions = [ordered]@{ toggle = 'Show / hide hauling'; next = 'Next stop'; prev = 'Previous stop'; page = 'Stops / cargo page'
+$haulActions = [ordered]@{ toggle = 'Show / hide hauling'; next = 'Next stop'; prev = 'Previous stop'; page = 'Stops / cargo page'; contracts = 'Contracts page'
   layerUp = 'Cargo layer up'; layerDown = 'Cargo layer down'; done = 'Mark stop done'; scan = 'Scan mobiGlas contract' }
 # JSON objects as ordered dictionaries (Windows PowerShell 5.1 has no -AsHashtable).
 function ConvertTo-Hash($o) {

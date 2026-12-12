@@ -6,7 +6,7 @@
 //   data/hauling/scans.json      mobiGlas scans, by mission id
 //   data/hauling/plan.json       the current plan, for the window
 //   data/hauling/contracts.json  contract texts recovered from logbackups
-//   <out>/view.json              what each MFD shows: { "mfd-l": { page: chart|stops|cargo, stop, layer }, ... }
+//   <out>/view.json              what each MFD shows: { "mfd-l": { page: chart|stops|cargo|contracts, stop, layer, row, back }, ... }
 //   <out>/settings.json          haulingButtons: { "mfd-l": { next: "button1", ... } } (written by the window)
 //   <out>/assign.json            { dev, action } from the window → the watcher adds { button } on the next press
 //   <out>/scan.flag              written by the window's Scan now button: read the screen once
@@ -16,7 +16,7 @@ import { execFile } from 'node:child_process';
 import { parseMissions, recoverFromBackups, activeHauls } from './missions.mjs';
 import { loadWiki, makeResolver } from './wiki.mjs';
 import { buildHaulPlan } from './plan.mjs';
-import { buildHaulingPage, ACTIONS } from './page.mjs';
+import { buildHaulingPage, contractList, ACTIONS } from './page.mjs';
 import { parseScan, attachScan } from './scan.mjs';
 import { startButtons } from './buttons.mjs';
 
@@ -77,7 +77,12 @@ export function createHauling({ app, out, render, log = (_text) => {}, buttons =
     if (rendering[dev]) { again[dev] = true; return false; }
     const v = viewOf(dev), assigned = buttonsOf(dev);
     const labels = {};
-    for (const [action, token] of Object.entries(assigned)) if (token && ACTIONS[action]) labels[token] = action === 'page' ? (v.page === 'cargo' ? 'STOPS' : 'CARGO') : ACTIONS[action];
+    for (const [action, token] of Object.entries(assigned)) {
+      if (!token) continue;
+      if (action === 'page') labels[token] = (v.page === 'contracts' ? v.back : v.page) === 'cargo' ? 'STOPS' : 'CARGO';
+      else if (action === 'contracts') labels[token] = v.page === 'contracts' ? 'ROUTE' : 'CONTRACTS';
+      else if (ACTIONS[action] && !(v.page === 'contracts' && ['done', 'layerUp', 'layerDown'].includes(action))) labels[token] = ACTIONS[action];
+    }
     const note = Date.now() - messageAt < 20000 ? message : '';
     const html = buildHaulingPage({ plan, view: v, labels, markers: ctx.markers[dev], spacing: ctx.spacing, size: ctx.size, title: devs[dev].title, note });
     const png = path.join(out, devs[dev].file + '.png');
@@ -130,6 +135,14 @@ export function createHauling({ app, out, render, log = (_text) => {}, buttons =
     }
     else if (action === 'scan') { scan(dev).then(() => update(null)).catch(() => {}); return; }
     else if (v.page === 'chart') return; // navigation works only while the hauling page is shown
+    else if (action === 'contracts') setView(dev, v.page === 'contracts' ? { page: v.back === 'cargo' ? 'cargo' : 'stops' } : { page: 'contracts', back: v.page, row: 0 });
+    else if (v.page === 'contracts') { // Prev / Next scroll the contracts; Stops/Cargo goes back; the rest does nothing here
+      const n = plan ? contractList(plan).length : 0;
+      if (action === 'next') setView(dev, { row: Math.min(Math.max(0, n - 1), (v.row || 0) + 1) });
+      else if (action === 'prev') setView(dev, { row: Math.max(0, (v.row || 0) - 1) });
+      else if (action === 'page') setView(dev, { page: v.back === 'cargo' ? 'cargo' : 'stops' });
+      else return;
+    }
     else if (action === 'next') setView(dev, { stop: Math.min(stops - 1, v.stop + 1), layer: 0 });
     else if (action === 'prev') setView(dev, { stop: Math.max(0, v.stop - 1), layer: 0 });
     else if (action === 'page') setView(dev, { page: v.page === 'cargo' ? 'stops' : 'cargo', layer: 0 });

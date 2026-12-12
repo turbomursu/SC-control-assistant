@@ -264,7 +264,12 @@ its button chart.
   the spots right at the openings for last. If that does not fit, it packs by
   box size instead ("packed by size"). The CARGO page shows each layer from
   above (front at the top, open sides in yellow), coloured and numbered by
-  drop-off stop, and the boxes to request at the freight elevator.
+  drop-off stop, and the boxes to request at the freight elevator. At a stop
+  that unloads, it first lists what comes off there, with its boxes and grid,
+  and draws those boxes dashed where they were.
+- **Contracts page:** every contract with its lots, the stops they go between,
+  and whether each is to pick up, on board or done. Previous / Next stop
+  scroll it; Stops / cargo page or the Contracts page button again goes back.
 - **Unknown amounts:** many contracts write only their markers to `Game.log`,
   not the cargo or SCU. Open the contract in the mobiGlas and press the MFD
   button assigned to **Scan mobiGlas contract**: the screen is read with
@@ -286,7 +291,7 @@ In the tab:
   `data\hauling\overrides.json`; the plan is in `data\hauling\plan.json`.
 - **MFD buttons:** click a box, then press the MFD button to use for that
   action: Show / hide hauling, Next stop, Previous stop, Stops / cargo page,
-  Cargo layer up / down, Mark stop done and Scan mobiGlas contract. Each MFD has
+  Contracts page, Cargo layer up / down, Mark stop done and Scan mobiGlas contract. Each MFD has
   its own buttons, stop and page. Show / hide hauling switches both MFDs at
   once: each returns to its own last page (stops or cargo), or both go back to
   the button charts. A button that is also bound in the active game

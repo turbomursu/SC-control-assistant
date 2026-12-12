@@ -8,7 +8,7 @@ const PALETTE = ['#7dff8f', '#ffd166', '#6ec6ff', '#ff8fab', '#c39bff', '#ffa94d
 export const stopColour = i => PALETTE[i % PALETTE.length];
 // The actions that work while an MFD shows its button chart, labelled there.
 export const CHART_ACTIONS = { toggle: 'HAULING', scan: 'SCAN' };
-export const ACTIONS = { toggle: 'CHART', next: 'NEXT ▸', prev: '◂ PREV', page: 'CARGO/STOPS', layerUp: 'LAYER ▲', layerDown: 'LAYER ▼', done: 'DONE', scan: 'SCAN' };
+export const ACTIONS = { toggle: 'CHART', next: 'NEXT ▸', prev: '◂ PREV', page: 'CARGO/STOPS', contracts: 'CONTRACTS', layerUp: 'LAYER ▲', layerDown: 'LAYER ▼', done: 'DONE', scan: 'SCAN' };
 
 // H: page height (the MFD is square); frame false: no room kept for the bezel labels (the desktop planner window).
 function css(S, H = S, frame = true) {
@@ -34,7 +34,7 @@ body{position:relative;font-family:"Bahnschrift","Segoe UI",Arial,sans-serif;col
 .gr{display:flex;flex-direction:column;align-items:center;gap:3px;font-size:${f(54)}px;color:#3f7a49}
 .cells{position:relative;box-sizing:content-box;border:2px solid #2f9e4a;background:#031006}
 .bx{position:absolute;border:1px solid #000;display:flex;align-items:center;justify-content:center;color:#000;font-weight:700;overflow:hidden}
-.bx.old{opacity:.45}.door{color:#ffd166;font-size:${f(56)}px}
+.bx.old{opacity:.45}.bx.out{background:transparent!important;border:2px dashed;color:#ff8fab}.door{color:#ffd166;font-size:${f(56)}px}
 .tg{display:inline-block;min-width:1.3em;text-align:center;border:1px solid #2f9e4a;border-radius:3px;color:#7dff8f;font-size:.85em;margin-right:.35em;padding:0 .15em}
 .req{font-size:${f(50)}px;color:#b7f5c0}
 .cg{display:flex;gap:${f(40)}px;flex:1;min-height:0}.cg .grids{flex:0 0 auto;justify-content:flex-start}
@@ -52,15 +52,19 @@ function bezel(S, labels, markers, spacing) {
     if (p) {
       const cls = { Top: 'top', Bottom: 'bot', Left: 'lft', Right: 'rgt' }[p.edge];
       const prop = cls === 'top' || cls === 'bot' ? 'left' : 'top';
-      h += `<div class="bz ${cls}" style="${prop}:${(p.f * 100).toFixed(2)}%">${esc(text)}</div>`;
+      // Side labels have little room beside the page: long ones are drawn smaller.
+      const small = (cls === 'lft' || cls === 'rgt') && text.length > 7 ? `;font-size:${Math.round(S / 64)}px` : '';
+      h += `<div class="bz ${cls}" style="${prop}:${(p.f * 100).toFixed(2)}%${small}">${esc(text)}</div>`;
       continue;
     }
     const spot = spotOf[token] || '';
     const corner = /^(Day\/night|Symbology|Gain|Contrast) (up|down)$/.exec(spot);
     if (corner) {
       const [v, hz] = { 'Day/night': ['top', 'left'], Symbology: ['top', 'right'], Gain: ['bottom', 'left'], Contrast: ['bottom', 'right'] }[corner[1]];
-      const off = Math.round(S / 90) + (corner[2] === 'down' ? Math.round(S / 34) : 0);
-      h += `<div class="bz" style="${v}:${v === 'top' ? off : off}px;${hz}:${Math.round(S / 90)}px;font-size:${Math.round(S / 54)}px">${/[▲▼]/.test(text) ? '' : corner[2] === 'up' ? '▲ ' : '▼ '}${esc(text)}</div>`;
+      // The rocker's up end is the upper label: further from the edge in the bottom corners, nearer in the top ones.
+      const inner = v === 'top' ? corner[2] === 'down' : corner[2] === 'up';
+      const off = Math.round(S / 90) + (inner ? Math.round(S / 34) : 0);
+      h += `<div class="bz" style="${v}:${off}px;${hz}:${Math.round(S / 90)}px;font-size:${Math.round(S / 54)}px">${/[▲▼]/.test(text) ? '' : corner[2] === 'up' ? '▲ ' : '▼ '}${esc(text)}</div>`;
       continue;
     }
     loose.push(`${token.replace('button', 'b')}: ${text}`);
@@ -100,6 +104,7 @@ export function contractStops(plan) {
 }
 
 // view: { page: 'stops'|'cargo', stop, layer }. labels: { buttonN: text }.
+/** @param {{ plan: any, view?: { page: string, stop?: number, layer?: number, row?: number }, labels?: any, markers?: any[], spacing?: number, size?: number, height?: number, frame?: boolean, title?: string, note?: string }} o */
 export function buildHaulingPage({ plan, view = { page: 'stops', stop: 0, layer: 0 }, labels = {}, markers = [], spacing = DEFAULT_SPACING, size = 768, height = size, frame = true, title = 'HAULING', note = '' }) {
   const S = size, H = height;
   const page_ = (t, body) => page(S, t, body, H, frame);
@@ -125,6 +130,11 @@ export function buildHaulingPage({ plan, view = { page: 'stops', stop: 0, layer:
   const foot = `<div class="ft">${seq ? `<div>${esc(seq)}</div>` : ''}${warn.map(w => `<div class="w">${esc(w)}</div>`).join('')}${bz.loose.length ? `<div>${bz.loose.map(esc).join(' · ')}</div>` : ''}${note ? `<div>${esc(note)}</div>` : ''}</div>`;
 
   if (view.page === 'cargo') return page_(title, bz.html + `<div class="main">${head}${cargoBody(S, plan, sel, view.layer || 0, H, frame)}${foot}</div>`);
+  if (view.page === 'contracts') {
+    const budget = Math.floor((frame ? 25 : 30) * H / S) - warn.length - (bz.loose.length ? 1 : 0);
+    const foot2 = `<div class="ft">${warn.map(w => `<div class="w">${esc(w)}</div>`).join('')}${bz.loose.length ? `<div>${bz.loose.map(esc).join(' · ')}</div>` : ''}${note ? `<div>${esc(note)}</div>` : ''}</div>`;
+    return page_(title, bz.html + `<div class="main">${head}${contractsBody(plan, view.row || 0, budget)}${foot2}</div>`);
+  }
 
   // STOPS: as many stops as fit (about 20 text lines), starting one before the selected stop.
   const budget = Math.floor((frame ? 25 : 30) * H / S) - warn.length - (bz.loose.length ? 1 : 0) - (seq ? 1 : 0);
@@ -143,13 +153,47 @@ export function buildHaulingPage({ plan, view = { page: 'stops', stop: 0, layer:
   return page_(title, bz.html + `<div class="main">${head}${shown}${more ? `<div class="more">${more.replace(/ · $/, '')}</div>` : ''}${foot}</div>`);
 }
 
+// CONTRACTS: every contract (by letter) with its lots: the stops they go between, and to pick up / on board / done.
+// row: the first contract shown (Prev / Next scroll); as many as fit in `budget` text lines.
+export function contractList(plan) {
+  const stopOf = (id, dir) => plan.stops.findIndex(s => s[dir].includes(id));
+  const byTag = new Map();
+  for (const [id, j] of Object.entries(plan.jobs || {})) {
+    const key = j.tag || j.title || id;
+    const c = byTag.get(key) || byTag.set(key, { tag: j.tag || '', title: j.title || 'Contract', lots: [] }).get(key);
+    const from = stopOf(id, 'load'), to = stopOf(id, 'unload');
+    c.lots.push({ ...j, fromStop: from < 0 ? null : from + 1, toStop: to < 0 ? null : to + 1 });
+  }
+  return [...byTag.values()].sort((a, b) => a.tag.length - b.tag.length || a.tag.localeCompare(b.tag));
+}
+function contractsBody(plan, row, budget) {
+  const list = contractList(plan);
+  if (!list.length) return '<div class="empty"><h1>No contracts</h1></div>';
+  const first = Math.min(Math.max(0, row), list.length - 1);
+  let last = first, used = 0;
+  const lines = c => 1.6 + c.lots.length;
+  while (last < list.length && (last === first || used + lines(list[last]) <= budget)) used += lines(list[last++]);
+  const html = list.slice(first, last).map(c => {
+    const open = c.lots.filter(l => !l.done), scu = open.reduce((t, l) => t + (l.scu || 0), 0), unknown = open.some(l => l.scu == null);
+    const stops = [...new Set(c.lots.flatMap(l => [l.fromStop, l.toStop]).filter(n => n))].sort((a, b) => a - b);
+    const lots = c.lots.map(l => {
+      const state = l.done ? '<span style="color:#3f7a49">✓ done</span>' : l.pickedUp ? '<span class="dn">on board</span>' : '<span class="up">to pick up</span>';
+      const amount = l.scu == null ? '? SCU' : `${l.estimated ? '~' : ''}${l.scu} ${l.unit === 'boxes' ? 'boxes' : 'SCU'}`;
+      const where = `${l.pickedUp || l.done ? '' : `${esc(l.from || '?')}${l.fromStop ? ` (${l.fromStop})` : ''} → `}${esc(l.to)}${l.toStop ? ` (${l.toStop})` : ''}`;
+      return `<div class="it"${l.done ? ' style="opacity:.55"' : ''}>${esc(amount)} ${esc(l.cargo || 'cargo')} · ${where} · ${state}</div>`;
+    }).join('');
+    return `<div class="st"><div class="nm"><span>${c.tag ? `<span class="tg">${esc(c.tag)}</span>` : ''}${esc(c.title)}</span><small>${open.length ? `${scu}${unknown ? '+?' : ''} SCU left` : 'all done'}${stops.length ? ` · stops ${stops.join('→')}` : ''}</small></div>${lots}</div>`;
+  }).join('');
+  const more = (first > 0 ? `▲ ${first} more · ` : '') + (last < list.length ? `▼ ${list.length - last} more` : '');
+  return html + (more ? `<div class="more">${more.replace(/ · $/, '')}</div>` : '');
+}
+
 // CARGO: the hold after loading at the selected stop (or the next stop that loads), top-down, one layer at a time.
 function cargoBody(S, plan, sel, layer, H = S, frame = true) {
   if (!plan.loading) return `<div class="empty"><h1>No cargo grid</h1>Choose your ship in the MFD charts window (Hauling tab).</div>`;
-  let at = sel;
-  while (at < plan.stops.length && !plan.stops[at].load.length) at++;
-  if (at >= plan.stops.length) at = sel;
-  const L = plan.loading[at], stop = plan.stops[at];
+  // The selected stop: what comes off here (dashed, where it was), then the hold after loading.
+  const at = sel, L = plan.loading[at], stop = plan.stops[at];
+  const out = at > 0 ? plan.loading[at - 1].boxes.filter(b => b.dropStop === at) : [];
   const grids = plan.ship.grids, maxH = Math.max(...grids.map(g => g.h)), y = Math.min(Math.max(0, layer), maxH - 1);
   const area = frame ? { w: S * 0.42, h: H * 0.52 } : { w: S * 0.5, h: H * 0.7 };
   const cols = Math.ceil(Math.sqrt(grids.length)), rows = Math.ceil(grids.length / cols);
@@ -157,8 +201,9 @@ function cargoBody(S, plan, sel, layer, H = S, frame = true) {
   const OPEN = '4px solid #ffd166', SHUT = '2px solid #2f9e4a';
   const fresh = new Set(L.loaded);
   const html = grids.map((g, gi) => {
-    const boxes = L.boxes.filter(b => b.grid === gi && b.y <= y && b.y + b.h > y).map(b =>
-      `<div class="bx${fresh.has(b.id) ? '' : ' old'}" style="left:${b.x * scale}px;top:${b.z * scale}px;width:${b.w * scale}px;height:${b.l * scale}px;background:${stopColour(b.dropStop)};font-size:${Math.max(9, Math.round(scale * 0.55))}px">${b.dropStop + 1}</div>`).join('');
+    const box = (b, cls) => `<div class="bx${cls}" style="left:${b.x * scale}px;top:${b.z * scale}px;width:${b.w * scale}px;height:${b.l * scale}px;background:${stopColour(b.dropStop)};${cls === ' out' ? `border-color:${stopColour(b.dropStop)};` : ''}font-size:${Math.max(9, Math.round(scale * 0.55))}px">${cls === ' out' ? '▼' : b.dropStop + 1}</div>`;
+    const onLayer = b => b.grid === gi && b.y <= y && b.y + b.h > y;
+    const boxes = out.filter(onLayer).map(b => box(b, ' out')).join('') + L.boxes.filter(onLayer).map(b => box(b, fresh.has(b.id) ? '' : ' old')).join('');
     const a = g.access || ['rear'], side = f => (a.includes(f) ? OPEN : SHUT);
     const border = `border-top:${side('front')};border-bottom:${side('rear')};border-left:${side('left')};border-right:${side('right')}`;
     const top = a.includes('top') ? ' · open top' : '';
@@ -174,9 +219,18 @@ function cargoBody(S, plan, sel, layer, H = S, frame = true) {
   for (const b of L.boxes.filter(b => fresh.has(b.id))) add(b, false);
   for (const b of L.leftOver || []) add(b, true);
   const counts = sizes => Object.entries(sizes.reduce((m, s) => ((m[s] = (m[s] || 0) + 1), m), {})).sort((a, b) => +b[0] - +a[0]).map(([s, n]) => `${n}×${s}`).join(', ');
-  const entries = Object.entries(req).sort((a, b) => a[1].drop - b[1].drop), MAX = 11;
+  // Unloading here: each lot with its boxes and where they are.
+  const unloadRows = lots(plan, stop.unload, 'dn').map(r => {
+    const mine = out.filter(b => plan.jobs[b.job]?.tag === r.tag && plan.jobs[b.job]?.cargo === r.cargo);
+    const where = [...new Set(mine.map(b => (b.grid < 0 ? 'off grid' : plan.ship.grids.length > 1 ? `grid ${b.grid + 1}` : '')).filter(Boolean))].join(', ');
+    const amount = r.unknown ? '? SCU' : `${r.estimated ? '~' : ''}${r.scu} SCU`;
+    return `<div class="req">${r.tag ? `<span class="tg">${esc(r.tag)}</span>` : ''}<span class="dn">▼ ${esc(amount)}</span> ${esc(r.cargo || 'cargo')}${mine.length ? `: ${counts(mine.map(b => b.scu))}` : ''}${where ? ` · ${esc(where)}` : ''}</div>`;
+  });
+  const unloadHtml = unloadRows.length ? `<div class="rh">Unload first</div>${unloadRows.join('')}` : '';
+  const entries = Object.entries(req).sort((a, b) => a[1].drop - b[1].drop), MAX = Math.max(3, 11 - unloadRows.length - (unloadRows.length ? 1 : 0));
   const reqHtml = entries.slice(0, entries.length > MAX ? MAX - 1 : MAX).map(([k, r]) =>
     `<div class="req">${esc(k)}: ${counts(r.sizes)}${r.left.length ? `${r.sizes.length ? ', ' : ''}<span style="color:#ff8fab">${counts(r.left)} no room</span>` : ''}</div>`).join('') + (entries.length > MAX ? `<div class="req" style="color:#3f7a49">+ ${entries.length - MAX + 1} more lots (box sizes in SCU)</div>` : '');
-  return `<div class="nm" style="font-size:${Math.round(S / 38)}px;font-weight:600"><span class="no" style="background:${stopColour(at)};color:#000;padding:0 6px;border-radius:3px">${at + 1}</span> Load at ${esc(stop.place.name)} · layer ${y + 1}/${maxH}${L.fits ? '' : ` · <span style="color:#ff8fab">${L.missingScu ? `${L.missingScu} SCU ` : ''}DOES NOT FIT</span>`}${L.reordered ? ' · <span style="color:#ffd166">packed by size</span>' : ''}</div>
-    <div class="cg"><div class="grids" style="max-width:${Math.round(area.w + 8)}px">${html}${offHtml}</div><div class="reqs"><div class="rh">Front at the top · <span style="color:#ffd166">yellow edge</span> = open side</div><div class="rh">Request at the freight elevator</div>${reqHtml || '<div class="req">Nothing to load here.</div>'}</div></div>`;
+  return `<div class="nm" style="font-size:${Math.round(S / 38)}px;font-weight:600"><span class="no" style="background:${stopColour(at)};color:#000;padding:0 6px;border-radius:3px">${at + 1}</span> ${stop.unload.length && stop.load.length ? 'Unload, then load at' : stop.unload.length ? 'Unload at' : 'Load at'} ${esc(stop.place.name)} · layer ${y + 1}/${maxH}${L.fits ? '' : ` · <span style="color:#ff8fab">${L.missingScu ? `${L.missingScu} SCU ` : ''}DOES NOT FIT</span>`}${L.reordered ? ' · <span style="color:#ffd166">packed by size</span>' : ''}</div>
+    <div class="cg"><div class="grids" style="max-width:${Math.round(area.w + 8)}px">${html}${offHtml}</div><div class="reqs"><div class="rh">Front at the top · <span style="color:#ffd166">yellow edge</span> = open side${out.length ? ' · dashed = unload' : ''}</div>${unloadHtml}${stop.load.length || !unloadHtml ? `<div class="rh">Request at the freight elevator</div>${reqHtml || '<div class="req">Nothing to load here.</div>'}` : ''}</div></div>`;
 }
+

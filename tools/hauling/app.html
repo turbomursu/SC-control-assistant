@@ -186,7 +186,9 @@ const act = async body => { try { setState(await api('/api/act', body)); return 
 // Errors from an action show for 8 s; otherwise the planner's latest message (scan results) for a minute.
 let flashText = '', flashUntil = 0;
 function flash(text) { flashText = text; flashUntil = Date.now() + 8000; showMessage(); }
+let misses = 0;
 function showMessage() {
+  if (misses >= 3) { $('message').textContent = 'The planner has stopped. Close this window, and start the hauling planner again to restart it.'; return; }
   const m = st?.message, fresh = m && Date.now() - Date.parse(m.at) < 60000;
   $('message').textContent = Date.now() < flashUntil ? flashText : fresh ? m.text : '';
 }
@@ -198,7 +200,8 @@ async function poll() {
   try {
     const s = await api('/api/state?rev=' + (st?.rev ?? -1));
     if (!s.same) setState(s);
-  } catch { /* the planner is restarting or gone */ }
+    misses = 0;
+  } catch { if (++misses === 3) showMessage(); } // the planner is restarting or gone
   scanButton();
 }
 function setState(s) {
