@@ -28,6 +28,28 @@ export function parseSlots(log) {
   return { slots, logStart: (/Log started on ([^\r\n]+)/.exec(log) || [])[1]?.trim() || null, resortedAt: lastTs };
 }
 
+// jsN from the profile itself: <options type="joystick" instance="N" Product="NAME {GUID}">. The game rewrites these
+// when the device order changes in its options, so they are current even when Game.log's device dumps are incomplete.
+const xmlText = s => s.replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+export function parseProfileSlots(xml) {
+  const slots = {};
+  for (const m of xml.matchAll(/<options\b([^>]*)>/g)) {
+    const attr = name => (new RegExp(`\\b${name}\\s*=\\s*(["'])(.*?)\\1`).exec(m[1]) || [])[2];
+    const instance = attr('instance'), product = attr('Product');
+    if (attr('type') !== 'joystick' || !/^\d+$/.test(instance || '') || !product) continue;
+    const name = xmlText(product).replace(/\s*\{[^}]*\}?\s*$/, '').trim();
+    if (name) slots['js' + instance] = name;
+  }
+  return slots;
+}
+
+// The profile's slots win; Game.log adds only devices the profile does not list, on slots the profile leaves free.
+export function mergeSlots(profileSlots, logSlots) {
+  const slots = { ...profileSlots }, named = new Set(Object.values(profileSlots));
+  for (const [js, name] of Object.entries(logSlots)) if (!named.has(name) && !(js in slots)) slots[js] = name;
+  return slots;
+}
+
 export const slotFor = (slots, re) => Object.keys(slots).find(js => re.test(slots[js])) || null;
 
 // The ICP chart: a labelled drawing with measured control centres and physical names (button N = game buttonN, from

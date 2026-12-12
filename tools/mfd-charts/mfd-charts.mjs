@@ -13,7 +13,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFile, execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { MFDS, PICTURE_CHARTS, ICP, parseSlots, parseBindings, parseMarkers, slotFor, buildPage, clampSpacing, DEFAULT_SPACING, deviceBindings, ICP_CONTROLS,
+import { MFDS, PICTURE_CHARTS, ICP, parseSlots, parseProfileSlots, mergeSlots, parseBindings, parseMarkers, slotFor, buildPage, clampSpacing, DEFAULT_SPACING, deviceBindings, ICP_CONTROLS,
   buildIcpPage, deviceMarkers, markerCrops, buildDevicePage, layoutButtons } from './model.mjs';
 import { initialAnchors } from '../../public/devices.js';
 import { loadGameSettings, activeInstall, gamePaths } from '../game-paths.mjs';
@@ -119,12 +119,16 @@ async function update(force = false) {
   const status = { updated: new Date().toISOString(), gameRunning: running, game: GAME, profile: PROFILE, gameLog: GAME_LOG, mfds: {}, messages: [] };
   if (!fs.existsSync(PROFILE)) status.messages.push('Active profile not found: ' + PROFILE);
   if (!fs.existsSync(GAME_LOG)) status.messages.push('Game.log not found: ' + GAME_LOG);
-  const bound = fs.existsSync(PROFILE) ? parseBindings(fs.readFileSync(PROFILE, 'utf8')) : {};
+  const profileText = fs.existsSync(PROFILE) ? fs.readFileSync(PROFILE, 'utf8') : '';
+  const bound = profileText ? parseBindings(profileText) : {};
   const logText = fs.existsSync(GAME_LOG) ? fs.readFileSync(GAME_LOG, 'utf8') : '';
   const log = logText ? parseSlots(logText) : { slots: {} };
-  let slots = log.slots;
+  // Which device is which jsN: the profile's device list first, Game.log for devices the profile does not list.
+  const profileSlots = parseProfileSlots(profileText);
+  let slots = mergeSlots(profileSlots, log.slots);
+  status.slotSource = Object.keys(profileSlots).length ? (Object.keys(slots).length > Object.keys(profileSlots).length ? 'profile + game log' : 'profile') : 'game log';
   if (!Object.keys(slots).length && lastSlots) { // a freshly started game has not enumerated its controllers yet
-    slots = lastSlots; status.messages.push('Game.log has no controller list yet; keeping the previous slots.');
+    slots = lastSlots; status.messages.push('No controller list in the profile or Game.log yet; keeping the previous slots.');
   } else lastSlots = slots;
   const prefs = fs.existsSync(PREFS) ? JSON.parse(fs.readFileSync(PREFS, 'utf8')) : {};
   const markers = parseMarkers(prefs, initialAnchors());

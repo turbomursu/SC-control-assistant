@@ -175,9 +175,13 @@ The tray program does four things:
   as MFD-R, then remembers their positions in `data\mfd-charts\displays.json`.
   If a screen disappears or comes back, it shows a notification.
 - Runs `tools\mfd-charts\mfd-charts.mjs --watch` hidden in the background. That
-  watcher reads the active game folder's `actionmaps.xml`, the jsN device list in
-  its `Game.log` (including the latest `pp_resortdevices` dump) and your saved
-  button markers. Switching the active game folder moves the charts with it;
+  watcher reads the active game folder's `actionmaps.xml`, its `Game.log` and
+  your saved button markers. Which device is which jsN comes from the profile's
+  device list (`<options type="joystick" instance="N" Product="…">`), which the
+  game keeps current when you reorder devices. The jsN list in `Game.log`
+  (including the latest `pp_resortdevices` dump) only adds devices the profile
+  does not list yet, because the game's later dumps can leave devices out.
+  Switching the active game folder moves the charts with it;
   `--sc-root <folder>` (and `--sc-profile <name>`) pins a folder instead.
 - Renders `mfd-l.png` and `mfd-r.png` (one square image the width of the screen)
   with Edge, but only when something changed, and the hauling planner pages

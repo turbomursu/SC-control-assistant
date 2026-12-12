@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
-import { parseSlots, parseBindings, parseMarkers, layoutButtons, buildPage, osbPositions, deviceBindings, ICP_CONTROLS, buildIcpPage,
-  deviceMarkers, markerCrops, buildDevicePage, PICTURE_CHARTS, ICP, slotFor } from '../tools/mfd-charts/model.mjs';
+import { parseSlots, parseProfileSlots, mergeSlots, parseBindings, parseMarkers, layoutButtons, buildPage, osbPositions, deviceBindings, ICP_CONTROLS, buildIcpPage,
+  deviceMarkers, markerCrops, buildDevicePage, PICTURE_CHARTS, ICP, MFDS, slotFor } from '../tools/mfd-charts/model.mjs';
 
 const am = maps => `<ActionMaps>${maps}</ActionMaps>`;
 
@@ -157,4 +157,43 @@ test('slots from real Game.log line shapes: startup enumeration, and the latest 
   const first = resort.split('\n').filter(line => !line.startsWith('<2026-11-14T18:3')).join('\n');
   expect(parseSlots(first).slots).toMatchObject({ js2: 'TWCS Throttle', js5: 'WINWING MFD1-L' });
   expect(parseSlots(resort.replace(/\n/g, '\r\n'))).toEqual(parseSlots(resort));
+});
+
+test('the profile decides the slots; Game.log only adds devices the profile does not list', () => {
+  // After reordering devices in game, the latest Game.log dump printed only the MFDs (other lines blank), so the log
+  // alone put the joystick on js3 together with MFD1-L. The profile's <options> entries are current.
+  const xml = `<ActionMaps><ActionProfiles profileName="default">
+    <options type="keyboard" instance="1" Product="Keyboard  {6F1D2B61-D5A0-11CF-BFC7-444553540000}"/>
+    <options type="joystick" instance="5" Product="WINWING MFD1-R  {BEE24098-0000-0000-0000-504944564944}"><x/></options>
+    <options type="joystick" instance="2" Product="WINWING Orion Throttle Base II + F15EX HANDLE L + F15EX HANDLE R  {BD644098-0000-0000-0000-504944564944}"/>
+    <options type="joystick" instance="4" Product="WINWING ICP  {BF064098-0000-0000-0000-5049445649"/>
+    <options type="joystick" instance="1" Product="WINWING Orion Joystick Base 2 + JGRIP-F16  {BEA84098-0000-0000-0000-504944564944}"/>
+    <options type="joystick" instance="3" Product="WINWING MFD1-L  {BEE14098-0000-0000-0000-504944564944}"/>
+    <options type="joystick" instance="6"/>
+  </ActionProfiles></ActionMaps>`;
+  const profile = parseProfileSlots(xml);
+  expect(profile).toEqual({
+    js1: 'WINWING Orion Joystick Base 2 + JGRIP-F16', js2: 'WINWING Orion Throttle Base II + F15EX HANDLE L + F15EX HANDLE R',
+    js3: 'WINWING MFD1-L', js4: 'WINWING ICP', js5: 'WINWING MFD1-R'
+  });
+  const log = [
+    '<2026-12-12T20:30:14.202Z> - Connected joystick0: WINWING MFD1-L  {BEE14098-0000-0000-0000-504944564944}',
+    '<2026-12-12T20:30:14.225Z> - Connected joystick1: WINWING Orion Throttle Base II + F15EX HANDLE L + F15EX HANDLE R  {BD644098-0000-0000-0000-504944564944}',
+    '<2026-12-12T20:30:14.262Z> - Connected joystick2: WINWING Orion Joystick Base 2 + JGRIP-F16  {BEA84098-0000-0000-0000-504944564944}',
+    '<2026-12-12T20:30:14.359Z> - Connected joystick3: WINWING ICP  {BF064098-0000-0000-0000-504944564944}',
+    '<2026-12-12T20:30:14.528Z> - Connected joystick4: WINWING MFD1-R  {BEE24098-0000-0000-0000-504944564944}',
+    '<2026-12-12T20:54:55.410Z> WINWING MFD1-L  {BEE14098-0000-0000-0000-504944564944}\tjoystick0 (2)\tEnabled Connected',
+    '<2026-12-12T20:54:55.410Z> ',
+    '<2026-12-12T20:54:55.411Z> ',
+    '<2026-12-12T20:54:55.411Z> ',
+    '<2026-12-12T20:54:55.411Z> WINWING MFD1-R  {BEE24098-0000-0000-0000-504944564944}\tjoystick4 (4)\tEnabled Connected'].join('\n');
+  const slots = mergeSlots(profile, parseSlots(log).slots);
+  expect(slots).toEqual(profile);
+  expect(Object.fromEntries(MFDS.map(m => [m.dev, slotFor(slots, m.match)]))).toEqual({ 'mfd-l': 'js3', 'mfd-r': 'js5' });
+  expect(slotFor(slots, ICP.match)).toBe('js4');
+  expect(Object.fromEntries(PICTURE_CHARTS.map(c => [c.dev, slotFor(slots, c.match)]))).toEqual({ orion: 'js1', 'orion-throttle': 'js2' });
+  // A device the profile does not list yet comes from the log, on a free slot only.
+  expect(mergeSlots({ js1: 'A' }, { js1: 'B', js2: 'C', js3: 'A' })).toEqual({ js1: 'A', js2: 'C' });
+  expect(mergeSlots({}, { js2: 'C' })).toEqual({ js2: 'C' });
+  expect(parseProfileSlots('<options type="joystick" instance="7" Product="A &amp; B {X}"/>')).toEqual({ js7: 'A & B' });
 });
