@@ -1,6 +1,6 @@
 {
   "name": "sc-control-assistant",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "description": "Offline, XML-preserving Star Citizen LIVE binding workbench",

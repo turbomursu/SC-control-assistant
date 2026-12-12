@@ -12,7 +12,13 @@ existing app if it is already running.
 Only hauling? Double-click **Hauling Planner.cmd** instead (see
 [Hauling planner without MFDs](#hauling-planner-without-mfds)).
 
-Requires Node.js 22+ (already available on this machine) and a modern browser.
+**From a release zip** (GitHub Releases, `SC-Control-Assistant-<version>.zip`): unzip it somewhere you can write
+to, such as Documents (not Program Files), and use the same `.cmd` files. The zip includes Node.js
+(`runtime\node.exe`), so nothing needs installing; `START HERE.txt` explains the rest. To update, unzip the new version
+and copy the `data` folder over from the old one. `node tools/release/build-app.mjs` builds the zip from the committed
+files into `dist\control-assistant` (version from `package.json`).
+
+Requires Node.js 22+ (already available on this machine, or the one in a release zip) and a modern browser.
 No Copilot, account, internet connection, build step or npm install is needed to
 use the app. `npm start` also starts it. Set `SC_EDITOR_PORT` to change the port.
 

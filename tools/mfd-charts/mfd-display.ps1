@@ -55,7 +55,8 @@ if (-not $mutex.WaitOne($(if ($Restarted) { 15000 } else { 0 }))) {
 $script:watcher = $null
 function Start-Watcher {
   if ($NoWatcher) { return }
-  $node = (Get-Command node.exe -ErrorAction SilentlyContinue).Source
+  $node = Join-Path $app 'runtime\node.exe' # the release zip brings its own Node.js
+  if (-not (Test-Path $node)) { $node = (Get-Command node.exe -ErrorAction SilentlyContinue).Source }
   if (-not $node) { throw 'Node.js (node.exe) is required. Install it from https://nodejs.org/' }
   $script:watcher = Start-Process $node -PassThru -WindowStyle Hidden -WorkingDirectory $app `
     -ArgumentList @("`"$app\tools\mfd-charts\mfd-charts.mjs`"", '--watch', '--parent-pid', $PID) `
