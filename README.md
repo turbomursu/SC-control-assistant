@@ -294,7 +294,10 @@ In the tab:
 
 - **Ship** and **Cargo access / off grid...** (see above).
 - **MFD-L shows / MFD-R shows:** Button chart or Hauling planner.
-- **Contracts:** one row per delivery. **Edit / fix** sets the cargo, SCU,
+- **Contracts:** one row per delivery. Click a column header to sort by it
+  (again to reverse; ▲/▼ marks it). **Boxes** lists the planned box sizes for
+  each delivery (such as `2×16, 1×8`), and in red those with no room in the hold.
+  **Edit / fix** sets the cargo, SCU,
   pickup or drop-off place (the place names autocomplete from the wiki list);
   **Mark done / not done**, **Hide contract**, **Show hidden**, **Add contract**
   (by hand), **Delete manual** and **Clear all fixes**. Fixes are saved in

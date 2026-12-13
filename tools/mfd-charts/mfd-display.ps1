@@ -460,8 +460,14 @@ $haulPage.Controls.Add($haulTabs); $haulPage.Controls.Add($haulTop)
 # Contracts: one row per delivery, from the watcher's plan.json.
 $jobList = New-Object System.Windows.Forms.ListView
 $jobList.View = 'Details'; $jobList.FullRowSelect = $true; $jobList.GridLines = $true; $jobList.HideSelection = $false; $jobList.MultiSelect = $false; $jobList.Dock = 'Fill'; $jobList.Font = $uiFont
-foreach ($c in @(@('Contract', 230), @('Cargo', 150), @('SCU', 50), @('Pickup', 170), @('Drop-off', 170), @('Status', 150))) { $jobList.Columns.Add($c[0], $c[1]) | Out-Null }
+$jobColumns = 'Contract', 'Cargo', 'SCU', 'Boxes', 'Pickup', 'Drop-off', 'Status'
+foreach ($c in @(@('Contract', 230), @('Cargo', 150), @('SCU', 50), @('Boxes', 110), @('Pickup', 170), @('Drop-off', 170), @('Status', 150))) { $jobList.Columns.Add($c[0], $c[1]) | Out-Null }
 $jobList.Add_DoubleClick({ Edit-Job })
+# Click a column header to sort by it; click it again to reverse. -1 = the planner's own order.
+$script:jobSort = @{ Col = -1; Desc = $false }
+$jobList.Add_ColumnClick({ param($s, $e)
+  if ($script:jobSort.Col -eq $e.Column) { $script:jobSort.Desc = -not $script:jobSort.Desc } else { $script:jobSort = @{ Col = $e.Column; Desc = $false } }
+  Update-Hauling -Force })
 $jobButtons = New-Object System.Windows.Forms.FlowLayoutPanel; $jobButtons.Dock = 'Bottom'; $jobButtons.Height = 38; $jobButtons.Padding = New-Object System.Windows.Forms.Padding(2, 4, 2, 2)
 $contractsPage.Controls.Add($jobList); $contractsPage.Controls.Add($jobButtons)
 function Get-SelectedJob { if ($jobList.SelectedItems.Count) { $jobList.SelectedItems[0].Tag } else { $null } }
@@ -473,21 +479,51 @@ function Update-Hauling([switch]$Force) {
   $p = try { Get-Content $planFile -Raw -Encoding UTF8 | ConvertFrom-Json } catch { $null }
   $script:plan = $p
   $sel = Get-SelectedJob
-  $jobList.BeginUpdate(); $jobList.Items.Clear()
+  # Planned box sizes per contract row, from the loading plan: every box once (by id), plus boxes with no room.
+  $boxes = @{}; $noRoom = @{}; $seen = @{}
+  if ($p -and $p.loading) {
+    foreach ($L in @($p.loading)) {
+      foreach ($b in @($L.boxes)) { if ($b -and -not $seen.ContainsKey([string]$b.id)) { $seen[[string]$b.id] = 1; if (-not $boxes[[string]$b.job]) { $boxes[[string]$b.job] = New-Object System.Collections.ArrayList }; [void]$boxes[[string]$b.job].Add([int]$b.scu) } }
+      foreach ($b in @($L.leftOver)) { if ($b) { if (-not $noRoom[[string]$b.job]) { $noRoom[[string]$b.job] = New-Object System.Collections.ArrayList }; [void]$noRoom[[string]$b.job].Add([int]$b.scu) } }
+    }
+  }
+  $times = [string][char]0x00D7
+  $countText = { param($sizes) (@($sizes) | Group-Object | Sort-Object { [int]$_.Name } -Descending | ForEach-Object { "$($_.Count)$times$($_.Name)" }) -join ', ' }
+  $rows = New-Object System.Collections.ArrayList
   if ($p) {
+    $order = 0
     foreach ($j in $p.jobs.PSObject.Properties) {
       $v = $j.Value
       $status = if ($v.done) { 'Done (marked)' } elseif ($v.pickedUp) { 'On board' } else { 'To pick up' }
       if ($null -eq $v.scu) { $status += '; SCU unknown' } elseif ($v.scanned) { $status += '; scanned' }
       if ($v.manual) { $status += '; manual' }
       if ($v.estimated) { $status += "; SCU guessed ($($v.pickups) pickups)" }
-      $it = New-Object System.Windows.Forms.ListViewItem($(if ($v.tag) { "$($v.tag) - $($v.title)" } else { [string]$v.title }))
-      foreach ($t in @($v.cargo, $(if ($null -eq $v.scu) { '?' } elseif ($v.estimated) { "~$($v.scu)" } else { $v.scu }), $(if ($v.pickedUp) { '(on board)' } else { $v.from }), $v.to, $status)) { $it.SubItems.Add([string]$t) | Out-Null }
-      $it.Tag = @{ Id = $j.Name; Job = $v }
-      if ($v.done) { $it.ForeColor = [System.Drawing.Color]::Gray }
-      $jobList.Items.Add($it) | Out-Null
-      if ($sel -and $sel.Id -eq $j.Name) { $it.Selected = $true }
+      $mine = @(); $left = @()
+      if ($boxes.ContainsKey($j.Name)) { $mine = @($boxes[$j.Name]) }; if ($noRoom.ContainsKey($j.Name)) { $left = @($noRoom[$j.Name]) }
+      $boxText = (@($(if ($mine.Count) { & $countText $mine }), $(if ($left.Count) { "no room: $(& $countText $left)" })) | Where-Object { $_ }) -join '; '
+      $cells = @($(if ($v.tag) { "$($v.tag) - $($v.title)" } else { [string]$v.title }), $v.cargo, $(if ($null -eq $v.scu) { '?' } elseif ($v.estimated) { "~$($v.scu)" } else { $v.scu }), $boxText, $(if ($v.pickedUp) { '(on board)' } else { $v.from }), $v.to, $status)
+      $all = @($mine) + @($left)
+      # Sort keys: numbers for SCU (unknown last) and boxes (biggest box, then how many); text for the rest.
+      $keys = @($cells | ForEach-Object { ([string]$_).ToLowerInvariant() })
+      $keys[2] = $(if ($null -eq $v.scu) { -1 } else { [double]$v.scu })
+      $keys[3] = $(if ($all.Count) { ($all | Measure-Object -Maximum).Maximum * 1000 + $all.Count } else { -1 })
+      [void]$rows.Add([pscustomobject]@{ Id = $j.Name; Job = $v; Cells = $cells; Keys = $keys; Order = $order++; NoRoom = [bool]$left.Count })
     }
+  }
+  $col = $script:jobSort.Col
+  $sorted = if ($col -ge 0) { @($rows | Sort-Object -Property @{ Expression = { $_.Keys[$col] }; Descending = $script:jobSort.Desc }, @{ Expression = { $_.Order } }) } else { @($rows) }
+  $jobList.BeginUpdate(); $jobList.Items.Clear()
+  for ($i = 0; $i -lt $jobColumns.Count; $i++) {
+    $jobList.Columns[$i].Text = $jobColumns[$i] + $(if ($i -eq $col) { ' ' + [string][char]$(if ($script:jobSort.Desc) { 0x25BC } else { 0x25B2 }) } else { '' })
+  }
+  foreach ($r in $sorted) {
+    $it = New-Object System.Windows.Forms.ListViewItem([string]$r.Cells[0]); $it.UseItemStyleForSubItems = $false
+    foreach ($t in $r.Cells[1..($r.Cells.Count - 1)]) { $it.SubItems.Add([string]$t) | Out-Null }
+    $it.Tag = @{ Id = $r.Id; Job = $r.Job }
+    if ($r.Job.done) { foreach ($si in $it.SubItems) { $si.ForeColor = [System.Drawing.Color]::Gray } }
+    if ($r.NoRoom) { $it.SubItems[3].ForeColor = [System.Drawing.Color]::Firebrick }
+    $jobList.Items.Add($it) | Out-Null
+    if ($sel -and $sel.Id -eq $r.Id) { $it.Selected = $true }
   }
   $jobList.EndUpdate()
   $haulSummary.Text = if (-not $p) { 'Waiting for the planner...' } elseif (-not @($p.stops).Count) { 'No active hauling contracts in Game.log.' } else {
