@@ -4,8 +4,9 @@
 // elevator hands out, so a box with no room (or no grid that takes its size) is left over, never split to fit.
 // Grids and boxes are in 1.25 m cells: grid { w, h, l, maxBox, access }, box sizes { scu: [w, h, l] }.
 // access lists the grid's open faces: 'front' (l = 0), 'rear' (high l), 'left' (x = 0), 'right' (high x) and 'top'.
-// Doors at both ends are ['front', 'rear']; an external grid is open on every face. Cargo that leaves later goes
-// furthest from every open face, so it never blocks cargo that leaves earlier. Boxes already on board are never moved.
+// Doors at both ends are ['front', 'rear']; an external grid is open on every face. Filling starts with the cargo that
+// leaves last: at the side opposite the door when a grid has only one (an open top is not a door), otherwise at the
+// front of the ship. Boxes already on board are never moved.
 // ship.offGrid { spots: [SCU] } allows overloading: box spots outside the grids (in the cabin, on the ramp) used once the
 // grids are full. A spot takes one box of its size or smaller boxes adding up to it (a 32 SCU spot holds 2×16 or 4×8).
 // Off-grid boxes have grid -1, spot = index in spots, and no position.
@@ -49,15 +50,11 @@ function fill(G, b, value) {
 }
 
 export const FACES = ['front', 'rear', 'left', 'right', 'top'];
-// Cells between a box and the nearest open face (how many boxes could be in its way).
-function depth(G, x, y, z, w, h, l) {
-  const open = G.access?.length ? G.access : ['rear'];
-  let d = Infinity;
-  for (const f of open) {
-    const v = f === 'front' ? z : f === 'rear' ? G.l - (z + l) : f === 'left' ? x : f === 'right' ? G.w - (x + w) : f === 'top' ? G.h - (y + h) : Infinity;
-    d = Math.min(d, v);
-  }
-  return d;
+// How far a box reaches from the side where a grid's filling starts: the side opposite its only door, else the front.
+function reach(G, x, z, w, l) {
+  const doors = (G.access?.length ? G.access : ['rear']).filter(f => f !== 'top');
+  const door = doors.length === 1 ? doors[0] : 'rear';
+  return door === 'front' ? G.l - z : door === 'left' ? G.w - x : door === 'right' ? x + w : z + l;
 }
 
 const less = (a, b) => { for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] < b[i]; return false; };
@@ -72,12 +69,13 @@ function neighbours(G, x, y, z, w, h, l) {
   return ids;
 }
 
-// Boxes are placed in order of leaving (last to leave first), so cargo fills from deep inside towards the openings.
-// A spot not touching an opening is preferred; among those the first grid is filled before the next (so a light load
-// stays together), deepest spot first. Among equally deep spots, one not touching the same cargo for another stop
-// comes first (so lots that look alike but leave at different stops stay apart), then the lowest. Spots at an opening
-// come last. Only grids that take the box size are used, those for the smallest boxes first (so small boxes do not
-// take the room bigger ones need); rotation about the vertical axis is allowed.
+// Boxes are placed in order of leaving (last to leave first), each in the free spot reaching least far from where the
+// grid's filling starts (see reach), so the hold fills from there towards the door. Only grids that take the box size
+// are used, those for the smallest boxes first (so small boxes do not take the room bigger ones need), then the first
+// grid before the next (so a light load stays together). Among spots reaching equally far, one not touching the same cargo for another stop comes first (so
+// lots that look alike but leave at different stops stay apart), then the next spot up in the same stack (a stack is
+// built up before the next is started, so a stop's boxes stand together rather than spread over a layer).
+// Rotation about the vertical axis is allowed.
 // clashes(ids): how many of the neighbouring boxes hold the same cargo for another stop.
 function place(grids, dims, scu, clashes = _ids => 0) {
   let best = null;
@@ -86,10 +84,9 @@ function place(grids, dims, scu, clashes = _ids => 0) {
     for (const [w, h, l] of [dims, [dims[2], dims[1], dims[0]]]) {
       for (let y = 0; y + h <= G.h; y++) for (let z = 0; z + l <= G.l; z++) for (let x = 0; x + w <= G.w; x++) {
         if (!fitsAt(G, x, y, z, w, h, l)) continue;
-        const d = depth(G, x, y, z, w, h, l);
-        const head = [d > 0 ? 0 : 1, G.maxBox || 32, gi, -d];
-        if (best && less(best.key.slice(0, 4), head)) continue; // worse whatever its neighbours
-        const key = [...head, clashes(neighbours(G, x, y, z, w, h, l)), y, z, x];
+        const head = [G.maxBox || 32, gi, reach(G, x, z, w, l)];
+        if (best && less(best.key.slice(0, 3), head)) continue; // worse whatever its neighbours
+        const key = [...head, clashes(neighbours(G, x, y, z, w, h, l)), x, z, y];
         if (!best || less(key, best.key)) best = { key, grid: gi, x, y, z, w, h, l };
       }
     }

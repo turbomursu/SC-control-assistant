@@ -82,7 +82,7 @@ test('route: capacity forces a delivery before the next pickup; too big and unkn
   expect(big.flags).toEqual(expect.arrayContaining([expect.objectContaining({ job: 'Z', kind: 'over-capacity', trips: 3 }), expect.objectContaining({ job: 'Q', kind: 'unknown-scu' })]));
 });
 
-test('loading: fewest boxes, later drop-offs deepest, nothing on top of empty space', () => {
+test('loading: fewest boxes, from the front with later drop-offs first, nothing on top of empty space', () => {
   expect(splitBoxes(21, 16)).toEqual([16, 4, 1]);
   expect(splitBoxes(8, 4)).toEqual([4, 4]); // the freight elevator: biggest first up to the contract's limit
   expect(splitBoxes(7, 4)).toEqual([4, 2, 1]);
@@ -109,28 +109,32 @@ test('loading: fewest boxes, later drop-offs deepest, nothing on top of empty sp
     if (overlap(e, l, 'x', 'w') && overlap(e, l, 'y', 'h')) expect(l.z).toBeLessThan(e.z);
   }
   for (const b of first.boxes) if (b.y > 0) expect(first.boxes.some(u => u.y + u.h === b.y && u.x <= b.x && u.z <= b.z)).toBe(true);
-  const front = planLoading(route, info, { ...raft, grids: [{ ...raft.grids[0], access: ['front'] }] }, { boxes: BOX_FALLBACK })[0];
-  expect(Math.max(...front.boxes.filter(b => b.job === 'far').map(b => b.z + b.l))).toBe(12);
-  // Doors at both ends: the later stop's cargo goes in the middle, the earlier stop's at the ends.
-  const both = planLoading(route, info, { ...raft, grids: [{ ...raft.grids[0], access: ['front', 'rear'] }] }, { boxes: BOX_FALLBACK })[0];
-  const fars = both.boxes.filter(b => b.job === 'far');
-  for (const e of both.boxes.filter(b => b.job === 'near')) {
-    const inLine = fars.filter(l => overlap(e, l, 'x', 'w') && overlap(e, l, 'y', 'h'));
-    const outFront = inLine.every(l => l.z > e.z), outRear = inLine.every(l => l.z < e.z);
-    expect(outFront || outRear).toBe(true);
-  }
-  expect(Math.max(...fars.map(b => Math.min(b.z, 12 - b.z - b.l)))).toBeGreaterThan(0); // not against a door
+  // With only one door, filling starts at the opposite side; with doors at both ends, at the front of the ship.
+  const plan = access => planLoading(route, info, { ...raft, grids: [{ ...raft.grids[0], access }] }, { boxes: BOX_FALLBACK })[0].boxes;
+  const key = boxes => boxes.map(b => `${b.job} ${b.x},${b.y},${b.z}`).sort();
+  expect(key(plan(['front']))).toEqual(key(plan(['rear']).map(b => ({ ...b, z: 12 - b.z - b.l })))); // mirrored
+  expect(key(plan(['front', 'rear']))).toEqual(key(plan(['rear'])));
+  expect(key(plan(['rear', 'top']))).toEqual(key(plan(['rear']))); // an open top is not a door
+  const left = plan(['left']), far = left.filter(b => b.job === 'far'), near = left.filter(b => b.job === 'near');
+  // Left door: filled from the right, so no box for the later stop is between one for the earlier stop and the door.
+  expect(Math.max(...far.map(b => b.x + b.w))).toBe(8);
+  for (const e of near) for (const l of far) if (overlap(e, l, 'z', 'l') && overlap(e, l, 'y', 'h')) expect(e.x + e.w).toBeLessThanOrEqual(l.x);
 });
 
-test('loading: open grids fill bottom-up by stop, and boxes go only into grids that take their size', () => {
+test('loading: boxes are stacked by stop, open top or not, and go only into grids that take their size', () => {
   const P = place('P', 0), D1 = place('D1', 10 * km), D2 = place('D2', 20 * km);
   const route = planRoute([{ id: 'near', scu: 8, from: P, to: D1 }, { id: 'far', scu: 8, from: P, to: D2 }]);
   const info = { near: { scu: 8, maxBox: 1 }, far: { scu: 8, maxBox: 1 } };
-  // An external 4x2x4 grid, open on every side, loaded with 1 SCU boxes: the later stop is underneath, in the middle.
+  // An external 4x2x4 grid, open on every side, loaded with 1 SCU boxes: from the front, the later stop first, each
+  // stacked to the top (the open top does not make it fill layer by layer).
   const open = { grids: [{ w: 4, h: 2, l: 4, scu: 32, maxBox: 32, external: true, access: gridAccess({ external: true }) }] };
   const [o] = planLoading(route, info, open, { boxes: BOX_FALLBACK });
-  expect(o.boxes.filter(b => b.job === 'far').every(b => b.y === 0)).toBe(true);
-  expect(o.boxes.filter(b => b.job === 'near').every(b => b.y === 1 || b.x === 0 || b.x === 3 || b.z === 0 || b.z === 3)).toBe(true);
+  expect(o.boxes.filter(b => b.job === 'far').every(b => b.z === 0)).toBe(true);
+  expect(o.boxes.filter(b => b.job === 'near').every(b => b.z === 1)).toBe(true);
+  // Behind a rear door, a stack is built up before the next is started: 4 SCU boxes (one cell high) two to a stack.
+  const rear = { grids: [{ w: 8, h: 2, l: 6, scu: 96, maxBox: 16, access: ['rear'] }] };
+  const [s] = planLoading(route, { near: { scu: 8, maxBox: 4 }, far: { scu: 8, maxBox: 4 } }, rear, { boxes: BOX_FALLBACK });
+  expect(s.boxes.map(b => `${b.job} x${b.x} y${b.y} z${b.z}`).sort()).toEqual(['far x0 y0 z0', 'far x0 y1 z0', 'near x2 y0 z0', 'near x2 y1 z0']);
   // A small grid that takes 2 SCU boxes at most and a big one: 16 SCU boxes use the big grid, not 2 SCU pieces.
   const cat = { grids: [{ w: 2, h: 1, l: 2, scu: 4, maxBox: 2, access: ['left'] }, { w: 2, h: 2, l: 4, scu: 16, maxBox: 16, access: ['rear'] }] };
   const r2 = planRoute([{ id: 'a', scu: 16, from: P, to: D1 }, { id: 'b', scu: 4, from: P, to: D1 }]);
