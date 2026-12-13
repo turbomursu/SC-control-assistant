@@ -6,7 +6,7 @@ import { planRoute } from '../tools/hauling/route.mjs';
 import { splitBoxes, planLoading, offGridSpots } from '../tools/hauling/packing.mjs';
 import { buildHaulPlan, gridAccess } from '../tools/hauling/plan.mjs';
 import { parseScan, attachScan, objectiveTexts } from '../tools/hauling/scan.mjs';
-import { buildHaulingPage, fmtDist, contractStops, contractList } from '../tools/hauling/page.mjs';
+import { buildHaulingPage, fmtDist, contractStops, contractList, cargoCode, cargoCodes } from '../tools/hauling/page.mjs';
 import { makeHidParser } from '../tools/hauling/buttons.mjs';
 import { toggleViews } from '../tools/hauling/hauling.mjs';
 
@@ -249,14 +249,19 @@ test('MFD pages: stops with bezel labels, the cargo hold, and an empty state', (
   expect(html).toContain('b3: DONE'); // a button with no marked spot is listed in the footer
   const cargo = buildHaulingPage({ plan, view: { page: 'cargo', stop: 0, layer: 0 }, markers: [] });
   expect(cargo).toContain('Load at Everus Harbor');
-  expect(cargo).toContain('Scrap → stop 2: 2×16, 1×8');
+  expect(cargo).toContain('Scrap (SCR) → stop 2: 2×16, 1×8');
+  const mine = Object.values(plan.jobs).find(j => j.manual === 'm1').tag;
+  expect(cargo).toContain(`>2${mine}<i>SCR</i></div>`); // each box: drop-off stop and contract letter, and the cargo's short name
   expect(cargo).not.toContain('Unload first'); // nothing comes off at the first stop
   // Stop 2 unloads the Scrap: listed first with its boxes, and drawn dashed where it was.
   const drop = buildHaulingPage({ plan, view: { page: 'cargo', stop: 1, layer: 0 }, markers: [] });
   expect(drop).toMatch(/(Unload at|Unload, then load at) Port Tressler/);
   expect(drop).toContain('Unload first');
-  expect(drop).toMatch(/<span class="dn">▼ 40 SCU<\/span> Scrap: 2×16, 1×8</); // boxes from stop 1
-  expect(drop).toMatch(/<span class="dn">▼ 49 SCU<\/span> Scrap: 3×16, 1×1</); // on board before the route: in the hold too
+  expect(drop).toContain(`<span>▼${mine} SCR</span></div>`); // dashed boxes keep their letter
+  // ... and are drawn after (over) the boxes in the hold, so cargo loaded into their spot does not hide them
+  expect(drop.lastIndexOf('class="bx out"')).toBeGreaterThan(Math.max(drop.lastIndexOf('class="bx"'), drop.lastIndexOf('class="bx old"')));
+  expect(drop).toMatch(/<span class="dn">▼ 40 SCU<\/span> Scrap \(SCR\): 2×16, 1×8</); // boxes from stop 1
+  expect(drop).toMatch(/<span class="dn">▼ 49 SCU<\/span> Scrap \(SCR\): 3×16, 1×1</); // on board before the route: in the hold too
   expect(drop.match(/class="bx out"/g)?.length).toBeGreaterThan(0);
   expect(drop).toContain('dashed = unload');
   // The contracts page: every contract with its lots and their stops.
@@ -271,7 +276,7 @@ test('MFD pages: stops with bezel labels, the cargo hold, and an empty state', (
   const capped = buildHaulPlan({ missions: ms, wiki, resolveAll: null, overrides: { ship: 'argo-raft', hidden: [B],
     manual: [{ id: 'm1', title: 'Mine', cargo: 'Scrap', scu: 40, from: 'Everus Harbor', to: 'Port Tressler', maxBox: 32 }] } });
   const left = buildHaulingPage({ plan: capped, view: { page: 'cargo', stop: 0, layer: 0 }, markers: [] });
-  expect(left).toContain('Scrap → stop 2: 1×8, <span style="color:#ff8fab">1×32 no room</span>');
+  expect(left).toContain('Scrap (SCR) → stop 2: 1×8, <span style="color:#ff8fab">1×32 no room</span>');
   expect(left).toContain('32 SCU DOES NOT FIT');
   const empty = buildHaulingPage({ plan: { ...plan, stops: [], contracts: [] }, markers: [] });
   expect(empty).toContain('No active hauling contracts');
@@ -367,4 +372,10 @@ test('route: with too many stops to try every order, moving stops still finds a 
   expect(cut.totalKm).toBeLessThanOrEqual(exact.totalKm * 1.15);
   const order = cut.stops.flatMap(s => [...s.load.map(id => '+' + id), ...s.unload.map(id => '-' + id)]);
   for (const j of jobs) expect(order.indexOf('+' + j.id)).toBeLessThan(order.indexOf('-' + j.id));
+});
+
+test('cargo codes: short names for the boxes, never the same for two cargos', () => {
+  expect(['Silicon', 'Processed Food', 'Pressurized Ice', 'Recycled Material Composite', '', null].map(cargoCode)).toEqual(['SIL', 'PFO', 'PIC', 'RMC', '?', '?']);
+  const plan = { jobs: { a: { cargo: 'Silicon' }, b: { cargo: 'Silicon Carbide Ore' }, c: { cargo: 'Sil' } } };
+  expect(cargoCodes(plan)).toEqual({ Sil: 'SIL', Silicon: 'SI2', 'Silicon Carbide Ore': 'SCO' });
 });

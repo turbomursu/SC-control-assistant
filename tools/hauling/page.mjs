@@ -33,8 +33,8 @@ body{position:relative;font-family:"Bahnschrift","Segoe UI",Arial,sans-serif;col
 .grids{display:flex;gap:${f(60)}px;flex-wrap:wrap;justify-content:center;align-items:flex-start;flex:1;min-height:0}
 .gr{display:flex;flex-direction:column;align-items:center;gap:3px;font-size:${f(54)}px;color:#3f7a49}
 .cells{position:relative;box-sizing:content-box;border:2px solid #2f9e4a;background:#031006}
-.bx{position:absolute;border:1px solid #000;display:flex;align-items:center;justify-content:center;color:#000;font-weight:700;overflow:hidden}
-.bx.old{opacity:.45}.bx.out{background:transparent!important;border:2px dashed;color:#ff8fab}.door{color:#ffd166;font-size:${f(56)}px}
+.bx{position:absolute;border:1px solid #000;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#000;font-weight:700;line-height:1;overflow:hidden}.bx i{font-style:normal;font-weight:600}
+.bx.old{opacity:.45}.bx.out{background:transparent!important;border:2px dashed;box-shadow:inset 0 0 0 1px #000;z-index:1;overflow:visible}.bx.out span{position:absolute;top:-.6em;left:1px;white-space:nowrap;background:#000;color:#ff8fab;padding:0 2px;line-height:1.1;border-radius:2px}.door{color:#ffd166;font-size:${f(56)}px}
 .tg{display:inline-block;min-width:1.3em;text-align:center;border:1px solid #2f9e4a;border-radius:3px;color:#7dff8f;font-size:.85em;margin-right:.35em;padding:0 .15em}
 .req{font-size:${f(50)}px;color:#b7f5c0}
 .cg{display:flex;gap:${f(40)}px;flex:1;min-height:0}.cg .grids{flex:0 0 auto;justify-content:flex-start}
@@ -188,6 +188,23 @@ function contractsBody(plan, row, budget) {
   return html + (more ? `<div class="more">${more.replace(/ · $/, '')}</div>` : '');
 }
 
+// Short cargo names for the boxes: one word "Silicon" → SIL; more words "Processed Food" → PFO (initials, then the
+// last word's letters). In one plan two cargos never share a code: the second "Silicon …" would be SI2.
+export function cargoCode(name) {
+  const words = String(name || '').toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim().split(' ').filter(Boolean);
+  if (!words.length) return '?';
+  if (words.length === 1) return words[0].slice(0, 3);
+  return (words.map(w => w[0]).join('').slice(0, 3) + words[words.length - 1].slice(1)).slice(0, 3);
+}
+export function cargoCodes(plan) {
+  const codes = {}, used = new Set();
+  for (const name of [...new Set(Object.values(plan.jobs || {}).map(j => j.cargo || ''))].sort()) {
+    let c = cargoCode(name);
+    for (let n = 2; used.has(c); n++) c = cargoCode(name).slice(0, 2) + n;
+    used.add(c); codes[name] = c;
+  }
+  return codes;
+}
 // CARGO: the hold after loading at the selected stop (or the next stop that loads), top-down, one layer at a time.
 function cargoBody(S, plan, sel, layer, H = S, frame = true) {
   if (!plan.loading) return `<div class="empty"><h1>No cargo grid</h1>Choose your ship in the MFD charts window (Hauling tab).</div>`;
@@ -200,10 +217,16 @@ function cargoBody(S, plan, sel, layer, H = S, frame = true) {
   const scale = Math.min(...grids.map(g => Math.min((area.w - cols * 12) / cols / g.w, (area.h - rows * 30) / rows / g.l)), S / 14);
   const OPEN = '4px solid #ffd166', SHUT = '2px solid #2f9e4a';
   const fresh = new Set(L.loaded);
+  // Each box shows its drop-off stop and contract letter (3A), so deliveries to the same stop can be told apart, and
+  // its cargo's short name (SIL), to match the boxes to the cargo.
+  const tagOf = b => plan.jobs[b.job]?.tag || '', codes = cargoCodes(plan), codeOf = b => codes[plan.jobs[b.job]?.cargo || ''] || '?';
+  // Two lines (3A / SIL) as big as the box allows.
+  const fontOf = b => Math.max(8, Math.round(Math.min(scale * 0.55, b.w * scale / 2, b.l * scale / 2.3)));
   const html = grids.map((g, gi) => {
-    const box = (b, cls) => `<div class="bx${cls}" style="left:${b.x * scale}px;top:${b.z * scale}px;width:${b.w * scale}px;height:${b.l * scale}px;background:${stopColour(b.dropStop)};${cls === ' out' ? `border-color:${stopColour(b.dropStop)};` : ''}font-size:${Math.max(9, Math.round(scale * 0.55))}px">${cls === ' out' ? '▼' : b.dropStop + 1}</div>`;
+    const box = (b, cls) => `<div class="bx${cls}" style="left:${b.x * scale}px;top:${b.z * scale}px;width:${b.w * scale}px;height:${b.l * scale}px;background:${stopColour(b.dropStop)};${cls === ' out' ? `border-color:${stopColour(b.dropStop)};` : ''}font-size:${cls === ' out' ? Math.max(9, Math.round(scale * 0.34)) : fontOf(b)}px">${cls === ' out' ? `<span>▼${esc(tagOf(b))} ${esc(codeOf(b))}</span>` : `${b.dropStop + 1}${esc(tagOf(b))}<i>${esc(codeOf(b))}</i>`}</div>`;
     const onLayer = b => b.grid === gi && b.y <= y && b.y + b.h > y;
-    const boxes = out.filter(onLayer).map(b => box(b, ' out')).join('') + L.boxes.filter(onLayer).map(b => box(b, fresh.has(b.id) ? '' : ' old')).join('');
+    // Boxes coming off are dashed outlines on top, so cargo loaded into their spot does not hide them.
+    const boxes = L.boxes.filter(onLayer).map(b => box(b, fresh.has(b.id) ? '' : ' old')).join('') + out.filter(onLayer).map(b => box(b, ' out')).join('');
     const a = g.access || ['rear'], side = f => (a.includes(f) ? OPEN : SHUT);
     const border = `border-top:${side('front')};border-bottom:${side('rear')};border-left:${side('left')};border-right:${side('right')}`;
     const top = a.includes('top') ? ' · open top' : '';
@@ -211,11 +234,11 @@ function cargoBody(S, plan, sel, layer, H = S, frame = true) {
     return `<div class="gr">${label}<div class="cells" style="width:${g.w * scale}px;height:${g.l * scale}px;${border}${y >= g.h ? ';opacity:.3' : ''}">${boxes}</div></div>`;
   }).join('');
   const offBoxes = L.boxes.filter(b => b.grid < 0).sort((a, b) => a.dropStop - b.dropStop || b.scu - a.scu);
-  const offHtml = offBoxes.length ? `<div class="gr" style="align-items:flex-start;width:100%">Off grid (cabin, ramp): ${offBoxes.reduce((t, b) => t + b.scu, 0)}/${plan.ship.offGrid?.scu || 0} SCU · boxes as stop·SCU<div style="display:flex;flex-wrap:wrap;gap:3px">${offBoxes.map(b =>
-    `<div class="bx${fresh.has(b.id) ? '' : ' old'}" style="position:static;width:${Math.round(S / 26 + b.scu * 4)}px;height:${Math.round(S / 30)}px;background:${stopColour(b.dropStop)};font-size:${Math.round(S / 60)}px">${b.dropStop + 1}·${b.scu}</div>`).join('')}</div></div>` : '';
+  const offHtml = offBoxes.length ? `<div class="gr" style="align-items:flex-start;width:100%">Off grid (cabin, ramp): ${offBoxes.reduce((t, b) => t + b.scu, 0)}/${plan.ship.offGrid?.scu || 0} SCU · boxes as stop, contract, cargo·SCU<div style="display:flex;flex-wrap:wrap;gap:3px">${offBoxes.map(b =>
+    `<div class="bx${fresh.has(b.id) ? '' : ' old'}" style="position:static;flex-direction:row;width:${Math.round(S / 11 + b.scu * 4)}px;height:${Math.round(S / 30)}px;background:${stopColour(b.dropStop)};font-size:${Math.round(S / 60)}px">${b.dropStop + 1}${esc(tagOf(b))} ${esc(codeOf(b))}·${b.scu}</div>`).join('')}</div></div>` : '';
   // Everything the elevator hands out here; boxes with no room are listed too, in red.
   const req = {};
-  const add = (b, left) => { const r = (req[`${plan.jobs[b.job]?.cargo || 'cargo'} → stop ${b.dropStop + 1}`] ||= { sizes: [], left: [], drop: b.dropStop }); (left ? r.left : r.sizes).push(b.scu); };
+  const add = (b, left) => { const r = (req[`${plan.jobs[b.job]?.cargo || 'cargo'} (${codeOf(b)}) → stop ${b.dropStop + 1}`] ||= { sizes: [], left: [], drop: b.dropStop }); (left ? r.left : r.sizes).push(b.scu); };
   for (const b of L.boxes.filter(b => fresh.has(b.id))) add(b, false);
   for (const b of L.leftOver || []) add(b, true);
   const counts = sizes => Object.entries(sizes.reduce((m, s) => ((m[s] = (m[s] || 0) + 1), m), {})).sort((a, b) => +b[0] - +a[0]).map(([s, n]) => `${n}×${s}`).join(', ');
@@ -224,7 +247,7 @@ function cargoBody(S, plan, sel, layer, H = S, frame = true) {
     const mine = out.filter(b => plan.jobs[b.job]?.tag === r.tag && plan.jobs[b.job]?.cargo === r.cargo);
     const where = [...new Set(mine.map(b => (b.grid < 0 ? 'off grid' : plan.ship.grids.length > 1 ? `grid ${b.grid + 1}` : '')).filter(Boolean))].join(', ');
     const amount = r.unknown ? '? SCU' : `${r.estimated ? '~' : ''}${r.scu} SCU`;
-    return `<div class="req">${r.tag ? `<span class="tg">${esc(r.tag)}</span>` : ''}<span class="dn">▼ ${esc(amount)}</span> ${esc(r.cargo || 'cargo')}${mine.length ? `: ${counts(mine.map(b => b.scu))}` : ''}${where ? ` · ${esc(where)}` : ''}</div>`;
+    return `<div class="req">${r.tag ? `<span class="tg">${esc(r.tag)}</span>` : ''}<span class="dn">▼ ${esc(amount)}</span> ${esc(r.cargo || 'cargo')} (${esc(codes[r.cargo || ''] || '?')})${mine.length ? `: ${counts(mine.map(b => b.scu))}` : ''}${where ? ` · ${esc(where)}` : ''}</div>`;
   });
   const unloadHtml = unloadRows.length ? `<div class="rh">Unload first</div>${unloadRows.join('')}` : '';
   const entries = Object.entries(req).sort((a, b) => a[1].drop - b[1].drop), MAX = Math.max(3, 11 - unloadRows.length - (unloadRows.length ? 1 : 0));
