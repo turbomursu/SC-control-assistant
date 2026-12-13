@@ -379,3 +379,24 @@ test('cargo codes: short names for the boxes, never the same for two cargos', ()
   const plan = { jobs: { a: { cargo: 'Silicon' }, b: { cargo: 'Silicon Carbide Ore' }, c: { cargo: 'Sil' } } };
   expect(cargoCodes(plan)).toEqual({ Sil: 'SIL', Silicon: 'SI2', 'Silicon Carbide Ore': 'SCO' });
 });
+
+test('loading: the same cargo for different stops is kept apart where the unloading order allows', () => {
+  const touching = L => {
+    const ov = (p, q, k, s) => p[k] < q[k] + q[s] && q[k] < p[k] + p[s], adj = (p, q, k, s) => p[k] + p[s] === q[k] || q[k] + q[s] === p[k];
+    const touch = (p, q) => p.grid === q.grid && ((adj(p, q, 'x', 'w') && ov(p, q, 'y', 'h') && ov(p, q, 'z', 'l'))
+      || (adj(p, q, 'y', 'h') && ov(p, q, 'x', 'w') && ov(p, q, 'z', 'l')) || (adj(p, q, 'z', 'l') && ov(p, q, 'x', 'w') && ov(p, q, 'y', 'h')));
+    const stims = L.boxes.filter(b => b.job !== 'd');
+    return stims.flatMap(p => stims.filter(q => p.id < q.id && p.dropStop !== q.dropStop && touch(p, q))).length;
+  };
+  // Stims for three stops and Waste, loaded together on a Raft-sized grid with a rear door.
+  const route = { stops: [{ load: ['a', 'b', 'c', 'd'], unload: [] }, { load: [], unload: ['a'] }, { load: [], unload: ['b', 'd'] }, { load: [], unload: ['c'] }] };
+  const ship = { grids: [{ w: 8, h: 2, l: 12, scu: 192, maxBox: 16, access: ['rear'] }] };
+  const jobs = named => Object.fromEntries([['a', 8, 'Stims'], ['b', 7, 'Stims'], ['c', 8, 'Stims'], ['d', 12, 'Waste']]
+    .map(([id, scu, cargo]) => [id, { scu, maxBox: 4, cargo: named ? cargo : null }]));
+  const [apart] = planLoading(route, jobs(true), ship, { boxes: BOX_FALLBACK });
+  const [plain] = planLoading(route, jobs(false), ship, { boxes: BOX_FALLBACK }); // no cargo names: nothing to keep apart
+  expect(apart.fits).toBe(true);
+  expect(touching(apart)).toBeLessThan(touching(plain));
+  // The unloading order still holds: a box for a later stop is never nearer the door than one for an earlier stop.
+  for (const p of apart.boxes) for (const q of apart.boxes) if (p.dropStop > q.dropStop) expect(p.z).toBeLessThanOrEqual(q.z + q.l - 1);
+});

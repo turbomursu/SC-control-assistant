@@ -62,11 +62,23 @@ function depth(G, x, y, z, w, h, l) {
 
 const less = (a, b) => { for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] < b[i]; return false; };
 
+// Boxes that share a face with the box at (x, y, z, w, h, l): their ids, each once.
+function neighbours(G, x, y, z, w, h, l) {
+  const ids = new Set();
+  const look = (xx, yy, zz) => { if (xx >= 0 && yy >= 0 && zz >= 0 && xx < G.w && yy < G.h && zz < G.l) { const v = at(G, xx, yy, zz); if (v !== -1) ids.add(v); } };
+  for (let yy = y; yy < y + h; yy++) for (let zz = z; zz < z + l; zz++) { look(x - 1, yy, zz); look(x + w, yy, zz); }
+  for (let yy = y; yy < y + h; yy++) for (let xx = x; xx < x + w; xx++) { look(xx, yy, z - 1); look(xx, yy, z + l); }
+  for (let zz = z; zz < z + l; zz++) for (let xx = x; xx < x + w; xx++) { look(xx, y - 1, zz); look(xx, y + h, zz); }
+  return ids;
+}
+
 // Boxes are placed in order of leaving (last to leave first), so cargo fills from deep inside towards the openings.
 // A spot not touching an opening is preferred; among those the first grid is filled before the next (so a light load
-// stays together), deepest spot first, then lowest. Spots at an opening come last.
-// Only grids that take the box size are used; rotation about the vertical axis is allowed.
-function place(grids, dims, scu) {
+// stays together), deepest spot first. Among equally deep spots, one not touching the same cargo for another stop
+// comes first (so lots that look alike but leave at different stops stay apart), then the lowest. Spots at an opening
+// come last. Only grids that take the box size are used; rotation about the vertical axis is allowed.
+// clashes(ids): how many of the neighbouring boxes hold the same cargo for another stop.
+function place(grids, dims, scu, clashes = _ids => 0) {
   let best = null;
   grids.forEach((G, gi) => {
     if ((G.maxBox || 32) < scu) return;
@@ -74,7 +86,9 @@ function place(grids, dims, scu) {
       for (let y = 0; y + h <= G.h; y++) for (let z = 0; z + l <= G.l; z++) for (let x = 0; x + w <= G.w; x++) {
         if (!fitsAt(G, x, y, z, w, h, l)) continue;
         const d = depth(G, x, y, z, w, h, l);
-        const key = [d > 0 ? 0 : 1, gi, -d, y, z, x];
+        const head = [d > 0 ? 0 : 1, gi, -d];
+        if (best && less(best.key.slice(0, 3), head)) continue; // worse whatever its neighbours
+        const key = [...head, clashes(neighbours(G, x, y, z, w, h, l)), y, z, x];
         if (!best || less(key, best.key)) best = { key, grid: gi, x, y, z, w, h, l };
       }
     }
@@ -101,9 +115,19 @@ export function planLoading(route, jobs, ship, { boxes = BOX_FALLBACK, aboard = 
   // A contract's container limit comes from the mobiGlas scan; without one, assume the biggest box the ship takes.
   const shipBox = Math.max(1, ...ship.grids.map(g => g.maxBox || 32), ...spots.map(s => s.size));
   let nextId = 0;
-  // Puts one box in the grids, else in an off-grid spot; null if there is no room.
-  const put = w => {
-    const spot = place(grids, boxes[w.scu] || BOX_FALLBACK[w.scu], w.scu);
+  // What each placed box holds, to keep the same cargo for different stops apart (ids of unplaced boxes are never
+  // in a grid cell, so stale entries do no harm).
+  const lotOf = new Map(), cargoOf = job => jobs[job]?.cargo || null;
+  const clashesOf = w => ids => {
+    const cargo = cargoOf(w.job);
+    let n = 0;
+    if (cargo) for (const id of ids) { const o = lotOf.get(id); if (o && o.cargo === cargo && o.drop !== w.drop) n++; }
+    return n;
+  };
+  // Puts one box in the grids, else in an off-grid spot; null if there is no room. apart: keep the same cargo for
+  // other stops from touching it where an equally good spot allows.
+  const put = (w, apart = true) => {
+    const spot = place(grids, boxes[w.scu] || BOX_FALLBACK[w.scu], w.scu, apart ? clashesOf(w) : undefined);
     const os = spot ? -1 : offSpot(w.scu);
     if (os >= 0) {
       spots[os].used += w.scu;
@@ -112,6 +136,7 @@ export function planLoading(route, jobs, ship, { boxes = BOX_FALLBACK, aboard = 
     if (!spot) return null;
     const box = { id: nextId++, job: w.job, scu: w.scu, dropStop: w.drop, grid: spot.grid, x: spot.x, y: spot.y, z: spot.z, w: spot.w, h: spot.h, l: spot.l };
     fill(grids[box.grid], box, box.id);
+    lotOf.set(box.id, { cargo: cargoOf(w.job), drop: w.drop });
     return box;
   };
 
@@ -130,6 +155,7 @@ export function planLoading(route, jobs, ship, { boxes = BOX_FALLBACK, aboard = 
         if (!fitsAt(grids[b.grid], b.x, b.y, b.z, b.w, b.h, b.l)) { want.push(b.scu); continue; }
         const box = { id: nextId++, job, scu: b.scu, dropStop: drop, grid: b.grid, x: b.x, y: b.y, z: b.z, w: b.w, h: b.h, l: b.l };
         fill(grids[box.grid], box, box.id);
+        lotOf.set(box.id, { cargo: cargoOf(job), drop });
         onBoard.set(box.id, box);
       }
     }
@@ -144,18 +170,19 @@ export function planLoading(route, jobs, ship, { boxes = BOX_FALLBACK, aboard = 
       onBoard.delete(id);
       unloaded.push({ ...b });
     }
-    // Later drop-offs first, so they take the deep spots; big boxes before small ones. If that leaves no room for
-    // everything, try again biggest box first (denser, but the unloading order is no longer kept).
+    // Later drop-offs first, so they take the deep spots; big boxes before small ones; the same cargo for different
+    // stops kept apart. If that leaves no room for everything, try again without keeping them apart, then biggest box
+    // first (denser, but the unloading order is no longer kept); the try that loads the most is used.
     const wanted = stop.load.map(job => ({ job, drop: dropAt[job] ?? Infinity })).sort((a, b) => b.drop - a.drop).flatMap(({ job, drop }) => {
       const j = jobs[job] || {};
       return splitBoxes(j.scu || 0, j.maxBox || shipBox, sizes).map(scu => ({ job, drop, scu }));
     });
     let left = [];
-    const attempt = list => {
+    const attempt = (list, apart) => {
       const placed = [], queue = [...list];
       left = [];
       while (queue.length) {
-        const w = queue.shift(), box = put(w);
+        const w = queue.shift(), box = put(w, apart);
         if (box) placed.push(box);
         else left.push({ job: w.job, scu: w.scu, dropStop: w.drop });
       }
@@ -163,14 +190,20 @@ export function planLoading(route, jobs, ship, { boxes = BOX_FALLBACK, aboard = 
     };
     const scuOf = list => list.reduce((t, b) => t + b.scu, 0);
     const need = scuOf(wanted);
-    let placed = attempt(wanted), reordered = false;
     const undo = list => { for (const b of list) unplace(b); };
+    const tries = [[wanted, true], [wanted, false], [[...wanted].sort((a, b) => b.scu - a.scu || b.drop - a.drop), false]];
+    let placed = attempt(...tries[0]), pick = 0;
     if (scuOf(placed) < need) {
+      let most = scuOf(placed);
       undo(placed);
-      const dense = attempt([...wanted].sort((a, b) => b.scu - a.scu || b.drop - a.drop));
-      if (scuOf(dense) > scuOf(placed)) { placed = dense; reordered = true; }
-      else { undo(dense); placed = attempt(wanted); }
+      for (let t = 1; t < tries.length && most < need; t++) {
+        const got = attempt(...tries[t]), n = scuOf(got);
+        undo(got);
+        if (n > most) { most = n; pick = t; }
+      }
+      placed = attempt(...tries[pick]);
     }
+    const reordered = pick === 2;
     for (const b of placed) onBoard.set(b.id, b);
     result.push({ boxes: [...onBoard.values()].map(b => ({ ...b })), loaded: placed.map(b => b.id), unloaded, fits: scuOf(placed) === need, reordered, missingScu: need - scuOf(placed), leftOver: left, offGridScu: offUsed() });
   });
