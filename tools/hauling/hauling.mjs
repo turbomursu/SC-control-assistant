@@ -66,7 +66,8 @@ export function createHauling({ app, out, render, log = (_text) => {}, buttons =
   function rebuild(logText, gameLog) {
     missions = parseMissions(logText);
     if (activeHauls(missions).length) recoverFromBackups(missions, path.dirname(gameLog), F.contracts);
-    plan = buildHaulPlan({ missions, wiki, resolveAll, overrides: withShips(readJson(F.overrides, {})), scans: readJson(F.scans, {}) });
+    plan = buildHaulPlan({ missions, wiki, resolveAll, overrides: withShips(readJson(F.overrides, {})), scans: readJson(F.scans, {}),
+      previous: plan || readJson(F.plan, null) });
     plan.errors = wiki.errors;
     writeJson(F.plan, plan);
   }

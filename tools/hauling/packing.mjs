@@ -9,6 +9,8 @@
 // ship.offGrid { spots: [SCU] } allows overloading: box spots outside the grids (in the cabin, on the ramp) used once the
 // grids are full. A spot takes one box of its size or smaller boxes adding up to it (a 32 SCU spot holds 2×16 or 4×8).
 // Off-grid boxes have grid -1, spot = index in spots, and no position.
+// Cargo already on board when the route starts (picked up earlier) is in the hold from the start: where the previous
+// plan had it (aboard: { [job]: [box] }), else placed like new cargo.
 
 import { BOX_FALLBACK } from './wiki.mjs';
 
@@ -81,8 +83,9 @@ function place(grids, dims, scu) {
 }
 
 // route: output of planRoute; jobs: { [id]: { scu, cargo, maxBox (contract container limit, null if unknown) } }; ship: { grids }.
-// Returns per stop index: { boxes: [{ id, job, scu, grid, x, y, z, w, h, l, dropStop }], loaded: [boxId], fits: bool }.
-export function planLoading(route, jobs, ship, { boxes = BOX_FALLBACK } = {}) {
+// Returns per stop index: { boxes: [{ id, job, scu, grid, x, y, z, w, h, l, dropStop }], loaded: [boxId],
+// unloaded: [box], fits: bool }: boxes is the hold after the stop, unloaded what came off there.
+export function planLoading(route, jobs, ship, { boxes = BOX_FALLBACK, aboard = {} } = {}) {
   if (!ship?.grids?.length) return null;
   const grids = ship.grids.map(makeGrid);
   const sizes = Object.keys(boxes).map(Number);
@@ -98,11 +101,48 @@ export function planLoading(route, jobs, ship, { boxes = BOX_FALLBACK } = {}) {
   // A contract's container limit comes from the mobiGlas scan; without one, assume the biggest box the ship takes.
   const shipBox = Math.max(1, ...ship.grids.map(g => g.maxBox || 32), ...spots.map(s => s.size));
   let nextId = 0;
+  // Puts one box in the grids, else in an off-grid spot; null if there is no room.
+  const put = w => {
+    const spot = place(grids, boxes[w.scu] || BOX_FALLBACK[w.scu], w.scu);
+    const os = spot ? -1 : offSpot(w.scu);
+    if (os >= 0) {
+      spots[os].used += w.scu;
+      return { id: nextId++, job: w.job, scu: w.scu, dropStop: w.drop, grid: -1, spot: os, x: 0, y: 0, z: 0, w: 0, h: 0, l: 0, offGrid: true };
+    }
+    if (!spot) return null;
+    const box = { id: nextId++, job: w.job, scu: w.scu, dropStop: w.drop, grid: spot.grid, x: spot.x, y: spot.y, z: spot.z, w: spot.w, h: spot.h, l: spot.l };
+    fill(grids[box.grid], box, box.id);
+    return box;
+  };
+
+  // On board from the start: unloaded on the route but loaded nowhere. Latest drop-off first, so it goes deepest.
+  const loadedOnRoute = new Set(route.stops.flatMap(s => s.load));
+  const already = Object.keys(dropAt).filter(id => !loadedOnRoute.has(id)).sort((a, b) => dropAt[b] - dropAt[a]);
+  for (const job of already) {
+    const j = jobs[job] || {}, drop = dropAt[job];
+    let want = splitBoxes(j.scu || 0, j.maxBox || shipBox, sizes);
+    // The previous plan's boxes, if they are the same amount: kept where they were if still free (lowest first, so
+    // they stand on something); one that no longer fits is placed anew.
+    const old = (aboard[job] || []).filter(b => b.grid >= 0 && grids[b.grid]).sort((a, b) => a.y - b.y);
+    if (old.length && old.reduce((t, b) => t + b.scu, 0) === want.reduce((t, s) => t + s, 0)) {
+      want = [];
+      for (const b of old) {
+        if (!fitsAt(grids[b.grid], b.x, b.y, b.z, b.w, b.h, b.l)) { want.push(b.scu); continue; }
+        const box = { id: nextId++, job, scu: b.scu, dropStop: drop, grid: b.grid, x: b.x, y: b.y, z: b.z, w: b.w, h: b.h, l: b.l };
+        fill(grids[box.grid], box, box.id);
+        onBoard.set(box.id, box);
+      }
+    }
+    for (const scu of want) { const box = put({ job, scu, drop }); if (box) onBoard.set(box.id, box); }
+  }
+
   const result = [];
   route.stops.forEach((stop, i) => {
+    const unloaded = [];
     for (const [id, b] of [...onBoard]) if (stop.unload.includes(b.job)) {
       unplace(b);
       onBoard.delete(id);
+      unloaded.push({ ...b });
     }
     // Later drop-offs first, so they take the deep spots; big boxes before small ones. If that leaves no room for
     // everything, try again biggest box first (denser, but the unloading order is no longer kept).
@@ -115,18 +155,9 @@ export function planLoading(route, jobs, ship, { boxes = BOX_FALLBACK } = {}) {
       const placed = [], queue = [...list];
       left = [];
       while (queue.length) {
-        const w = queue.shift();
-        const spot = place(grids, boxes[w.scu] || BOX_FALLBACK[w.scu], w.scu);
-        const os = spot ? -1 : offSpot(w.scu);
-        if (os >= 0) {
-          spots[os].used += w.scu;
-          placed.push({ id: nextId++, job: w.job, scu: w.scu, dropStop: w.drop, grid: -1, spot: os, x: 0, y: 0, z: 0, w: 0, h: 0, l: 0, offGrid: true });
-          continue;
-        }
-        if (!spot) { left.push({ job: w.job, scu: w.scu, dropStop: w.drop }); continue; }
-        const box = { id: nextId++, job: w.job, scu: w.scu, dropStop: w.drop, grid: spot.grid, x: spot.x, y: spot.y, z: spot.z, w: spot.w, h: spot.h, l: spot.l };
-        fill(grids[box.grid], box, box.id);
-        placed.push(box);
+        const w = queue.shift(), box = put(w);
+        if (box) placed.push(box);
+        else left.push({ job: w.job, scu: w.scu, dropStop: w.drop });
       }
       return placed;
     };
@@ -141,7 +172,7 @@ export function planLoading(route, jobs, ship, { boxes = BOX_FALLBACK } = {}) {
       else { undo(dense); placed = attempt(wanted); }
     }
     for (const b of placed) onBoard.set(b.id, b);
-    result.push({ boxes: [...onBoard.values()].map(b => ({ ...b })), loaded: placed.map(b => b.id), fits: scuOf(placed) === need, reordered, missingScu: need - scuOf(placed), leftOver: left, offGridScu: offUsed() });
+    result.push({ boxes: [...onBoard.values()].map(b => ({ ...b })), loaded: placed.map(b => b.id), unloaded, fits: scuOf(placed) === need, reordered, missingScu: need - scuOf(placed), leftOver: left, offGridScu: offUsed() });
   });
   return result;
 }

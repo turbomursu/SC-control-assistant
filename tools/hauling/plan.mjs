@@ -24,7 +24,8 @@ export function gridAccess(grid, chosen) {
 
 const isSystemName = s => /^\s*\w+ System\s*$/i.test(s || '');
 
-export function buildHaulPlan({ missions, wiki, resolveAll, overrides = {}, scans = {} }) {
+// previous: the last plan, for where cargo already on board was put.
+export function buildHaulPlan({ missions, wiki, resolveAll, overrides = {}, scans = {}, previous = null }) {
   const o = { ...EMPTY_OVERRIDES, ...overrides };
   const found = o.ship ? wiki.ships.find(s => s.slug === o.ship) || null : null;
   const grids = found ? found.grids.map((g, i) => ({ ...g, access: gridAccess(g, o.access?.[found.slug]?.[i]) })) : [];
@@ -77,20 +78,21 @@ export function buildHaulPlan({ missions, wiki, resolveAll, overrides = {}, scan
     const scan = scans[m.id];
     const all = Object.values(m.objectives);
     const pickups = all.filter(x => x.kind === 'pickup').sort((a, b) => a.id.localeCompare(b.id));
-    const drops = all.filter(x => x.kind === 'dropoff').sort((a, b) => a.id.localeCompare(b.id));
-    // Scanned deliveries are matched to drop-offs by place name (then in order); each is used once.
-    const pool = [...(scan?.deliveries || [])];
-    const takeScan = d => {
-      if (!pool.length) return null;
+    const drops = all.filter(x => x.kind === 'dropoff').sort((a, b) => a.id.localeCompare(b.id, 'en', { numeric: true }));
+    // Scanned deliveries are matched to drop-offs, completed ones too (so theirs is not handed to another): by place
+    // name first, then by position (the mobiGlas lists them in objective order); each is used once.
+    const deliveries = scan?.deliveries || [], free = new Set(deliveries.keys()), scanOf = new Map();
+    drops.forEach(d => {
       const name = d.place && !isSystemName(d.place) ? d.place : resolved.get(key(m, d))?.name;
-      let at = -1;
-      if (name) {
-        const hit = matchName(name, pool.map((x, i) => ({ name: x.to || '', i })), { min: 0.75 });
-        if (hit) at = hit.item.i;
-      }
-      if (at < 0) at = 0;
-      return pool.splice(at, 1)[0];
-    };
+      const hit = name && free.size ? matchName(name, [...free].map(i => ({ name: deliveries[i].to || '', i })), { min: 0.75 }) : null;
+      if (hit) { scanOf.set(d, deliveries[hit.item.i]); free.delete(hit.item.i); }
+    });
+    drops.forEach((d, n) => {
+      if (scanOf.has(d) || !free.size) return;
+      const i = free.has(n) ? n : [...free][0];
+      scanOf.set(d, deliveries[i]); free.delete(i);
+    });
+    const takeScan = d => scanOf.get(d) || null;
     // Scanned "Collect … from <place>" lines name the pickups of a multi-pickup contract: by marker name, then in order.
     const collects = [...(scan?.collects || [])];
     const takeCollect = p => {
@@ -142,7 +144,14 @@ export function buildHaulPlan({ missions, wiki, resolveAll, overrides = {}, scan
   }
 
   const route = planRoute(jobs, { capacity });
-  const loading = ship ? planLoading(route, info, ship, { boxes: wiki.boxes }) : null;
+  // Each lot's boxes in the previous plan (the first stop that has them), for the same ship.
+  const aboard = {};
+  if (ship && previous?.ship?.slug === ship.slug) for (const L of previous.loading || []) {
+    const here = {};
+    for (const b of L.boxes || []) if (!aboard[b.job]) (here[b.job] ||= []).push(b);
+    Object.assign(aboard, here);
+  }
+  const loading = ship ? planLoading(route, info, ship, { boxes: wiki.boxes, aboard }) : null;
   return {
     updated: new Date().toISOString(),
     ship: ship ? { name: ship.name, slug: ship.slug, capacity: ship.capacity, grids: ship.grids, offGrid: ship.offGrid, overloadable: ship.overloadable } : null,

@@ -256,7 +256,7 @@ test('MFD pages: stops with bezel labels, the cargo hold, and an empty state', (
   expect(drop).toMatch(/(Unload at|Unload, then load at) Port Tressler/);
   expect(drop).toContain('Unload first');
   expect(drop).toMatch(/<span class="dn">▼ 40 SCU<\/span> Scrap: 2×16, 1×8</); // boxes from stop 1
-  expect(drop).toMatch(/<span class="dn">▼ 49 SCU<\/span> Scrap</); // on board before the route: no boxes known
+  expect(drop).toMatch(/<span class="dn">▼ 49 SCU<\/span> Scrap: 3×16, 1×1</); // on board before the route: in the hold too
   expect(drop.match(/class="bx out"/g)?.length).toBeGreaterThan(0);
   expect(drop).toContain('dashed = unload');
   // The contracts page: every contract with its lots and their stops.

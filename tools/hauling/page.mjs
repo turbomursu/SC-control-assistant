@@ -193,7 +193,7 @@ function cargoBody(S, plan, sel, layer, H = S, frame = true) {
   if (!plan.loading) return `<div class="empty"><h1>No cargo grid</h1>Choose your ship in the MFD charts window (Hauling tab).</div>`;
   // The selected stop: what comes off here (dashed, where it was), then the hold after loading.
   const at = sel, L = plan.loading[at], stop = plan.stops[at];
-  const out = at > 0 ? plan.loading[at - 1].boxes.filter(b => b.dropStop === at) : [];
+  const out = L.unloaded || (at > 0 ? plan.loading[at - 1].boxes.filter(b => b.dropStop === at) : []);
   const grids = plan.ship.grids, maxH = Math.max(...grids.map(g => g.h)), y = Math.min(Math.max(0, layer), maxH - 1);
   const area = frame ? { w: S * 0.42, h: H * 0.52 } : { w: S * 0.5, h: H * 0.7 };
   const cols = Math.ceil(Math.sqrt(grids.length)), rows = Math.ceil(grids.length / cols);
