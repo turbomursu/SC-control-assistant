@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
 import { parseMissions, parseDeliver, activeHauls, objectiveInfo } from '../tools/hauling/missions.mjs';
-import { makeResolver, matchName, stripWhere, BOX_FALLBACK } from '../tools/hauling/wiki.mjs';
+import { makeResolver, matchName, stripWhere, BOX_FALLBACK, fixShips } from '../tools/hauling/wiki.mjs';
 import { planRoute } from '../tools/hauling/route.mjs';
 import { splitBoxes, planLoading, offGridSpots } from '../tools/hauling/packing.mjs';
 import { buildHaulPlan, gridAccess } from '../tools/hauling/plan.mjs';
@@ -399,4 +399,30 @@ test('loading: the same cargo for different stops is kept apart where the unload
   expect(touching(apart)).toBeLessThan(touching(plain));
   // The unloading order still holds: a box for a later stop is never nearer the door than one for an earlier stop.
   for (const p of apart.boxes) for (const q of apart.boxes) if (p.dropStop > q.dropStop) expect(p.z).toBeLessThanOrEqual(q.z + q.l - 1);
+});
+
+test('ship fixes: the Zeus CL hold takes 8 boxes of 8 SCU, the rest of it only boxes up to 2 SCU', () => {
+  const g = (w, h, l, scu, maxBox) => ({ w, h, l, scu, maxBox, external: false });
+  const api = { name: 'Zeus Mk II CL', slug: 'rsi-zeus-cl', capacity: 128, grids: [g(5, 3, 8, 120, 16), g(2, 2, 1, 4, 4), g(2, 2, 1, 4, 4)] };
+  const [zeus, other] = fixShips([api, { ...api, name: 'Other' }]);
+  expect(zeus.grids.map(x => [x.w, x.h, x.l, x.scu, x.maxBox])).toEqual([[4, 2, 8, 64, 8], [2, 2, 1, 4, 4], [2, 2, 1, 4, 4], [5, 1, 8, 40, 2], [1, 2, 8, 16, 2]]);
+  expect(zeus.grids.reduce((t, x) => t + x.scu, 0)).toBe(128);
+  expect(other).toEqual({ ...api, name: 'Other' });
+  // Once the API has other grids, they are used as they are.
+  const changed = { ...api, grids: [g(4, 2, 8, 64, 8)] };
+  expect(fixShips([changed])[0]).toEqual(changed);
+  const route = { stops: [{ load: ['a', 'b'], unload: [] }, { load: [], unload: ['a', 'b'] }] };
+  const load = (a, b) => planLoading(route, { a: { scu: a, maxBox: 8 }, b: { scu: b, maxBox: 2 } }, zeus, { boxes: BOX_FALLBACK })[0];
+  expect(load(64, 64)).toMatchObject({ fits: true });
+  expect(load(72, 0)).toMatchObject({ fits: false, missingScu: 8 });
+});
+
+test('plan: stations are shown by their full name, with the Lagrange designator the contract text left out', () => {
+  const at = (name, x, type = 'Manmade_VisibleOnInteraction') => ({ id: name, name, type, system: 'Stanton', x, y: 0, z: 0 });
+  const wiki = { places: [at('Everus Harbor', 0), at('HUR-L2 Faithful Dream Station', 1e9), at('HUR-L1 Green Glade Station', 2e9), at('HUR-L1 Green Glade Clinic', 2.1e9, 'Outpost')], ships: [], boxes: BOX_FALLBACK };
+  const m = (id, to) => ({ id, title: id, cargo: 'Stims', scu: 8, from: 'Everus Harbor', to });
+  const manual = [m('a', 'Fai&lful Dream Station'), m('b', 'Green Glade Station'), m('c', 'HUR-L1 Green Glade Station'), m('d', 'Green Glade Clinic'), m('e', 'Seraphim Station')];
+  const plan = buildHaulPlan({ missions: {}, wiki, resolveAll: null, overrides: { manual } });
+  expect(plan.stops.map(s => s.place.name).sort()).toEqual(['Everus Harbor', 'HUR-L1 Green Glade Clinic', 'HUR-L1 Green Glade Station', 'HUR-L2 Faithful Dream Station', 'Seraphim Station']);
+  expect(Object.values(plan.jobs).map(j => j.to)).toEqual(['HUR-L2 Faithful Dream Station', 'HUR-L1 Green Glade Station', 'HUR-L1 Green Glade Station', 'HUR-L1 Green Glade Clinic', 'Seraphim Station']);
 });

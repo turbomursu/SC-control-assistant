@@ -76,7 +76,8 @@ function neighbours(G, x, y, z, w, h, l) {
 // A spot not touching an opening is preferred; among those the first grid is filled before the next (so a light load
 // stays together), deepest spot first. Among equally deep spots, one not touching the same cargo for another stop
 // comes first (so lots that look alike but leave at different stops stay apart), then the lowest. Spots at an opening
-// come last. Only grids that take the box size are used; rotation about the vertical axis is allowed.
+// come last. Only grids that take the box size are used, those for the smallest boxes first (so small boxes do not
+// take the room bigger ones need); rotation about the vertical axis is allowed.
 // clashes(ids): how many of the neighbouring boxes hold the same cargo for another stop.
 function place(grids, dims, scu, clashes = _ids => 0) {
   let best = null;
@@ -86,8 +87,8 @@ function place(grids, dims, scu, clashes = _ids => 0) {
       for (let y = 0; y + h <= G.h; y++) for (let z = 0; z + l <= G.l; z++) for (let x = 0; x + w <= G.w; x++) {
         if (!fitsAt(G, x, y, z, w, h, l)) continue;
         const d = depth(G, x, y, z, w, h, l);
-        const head = [d > 0 ? 0 : 1, gi, -d];
-        if (best && less(best.key.slice(0, 3), head)) continue; // worse whatever its neighbours
+        const head = [d > 0 ? 0 : 1, G.maxBox || 32, gi, -d];
+        if (best && less(best.key.slice(0, 4), head)) continue; // worse whatever its neighbours
         const key = [...head, clashes(neighbours(G, x, y, z, w, h, l)), y, z, x];
         if (!best || less(key, best.key)) best = { key, grid: gi, x, y, z, w, h, l };
       }

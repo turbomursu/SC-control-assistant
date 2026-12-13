@@ -34,7 +34,7 @@ body{position:relative;font-family:"Bahnschrift","Segoe UI",Arial,sans-serif;col
 .gr{display:flex;flex-direction:column;align-items:center;gap:3px;font-size:${f(54)}px;color:#3f7a49}
 .cells{position:relative;box-sizing:content-box;border:2px solid #2f9e4a;background:#031006}
 .bx{position:absolute;border:1px solid #000;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#000;font-weight:700;line-height:1;overflow:hidden}.bx i{font-style:normal;font-weight:600}
-.bx.old{opacity:.45}.bx.out{background:transparent!important;border:2px dashed;box-shadow:inset 0 0 0 1px #000;z-index:1;overflow:visible}.bx.out span{position:absolute;top:-.6em;left:1px;white-space:nowrap;background:#000;color:#ff8fab;padding:0 2px;line-height:1.1;border-radius:2px}.door{color:#ffd166;font-size:${f(56)}px}
+.bx.old{opacity:.45}.bx.out{background:transparent!important;border:2px dashed;box-shadow:inset 0 0 0 1px #000;z-index:1;overflow:visible}.bx.out span{position:absolute;top:-.6em;left:1px;white-space:nowrap;background:#000;color:#ff8fab;padding:0 2px;line-height:1.1;border-radius:2px}.arm{display:flex;flex-direction:column;align-items:flex-start}.arm .an{font-size:${f(60)}px;color:#2f9e4a;letter-spacing:.06em;white-space:nowrap}.door{color:#ffd166;font-size:${f(56)}px}
 .tg{display:inline-block;min-width:1.3em;text-align:center;border:1px solid #2f9e4a;border-radius:3px;color:#7dff8f;font-size:.85em;margin-right:.35em;padding:0 .15em}
 .req{font-size:${f(50)}px;color:#b7f5c0}
 .cg{display:flex;gap:${f(40)}px;flex:1;min-height:0}.cg .grids{flex:0 0 auto;justify-content:flex-start}
@@ -205,6 +205,22 @@ export function cargoCodes(plan) {
   }
   return codes;
 }
+// Ships whose cargo grids sit on arms around a spine (the Hull series): the arms as on the ship, each seen from
+// outside with the front at the top, its grids in segments along the spine. Arm names and which grid is on which arm
+// are this planner's own (the ship data only lists the grids); the cargo page draws them that way, so it is the map to
+// load by. cols: arms per row on the page.
+const HULL_ARMS = {
+  'misc-hull-a': { cols: 4, arms: ['TOP', 'BOTTOM', 'LEFT', 'RIGHT'].map((name, k) => [name, [[k]]]) },
+  'misc-hull-b': { cols: 4, arms: ['UPPER L', 'UPPER R', 'LOWER L', 'LOWER R'].map((name, k) => [name, [[4 * k, 4 * k + 1], [4 * k + 2, 4 * k + 3]]]) },
+  'misc-hull-c': { cols: 2, arms: ['TOP', 'BOTTOM', 'LEFT', 'RIGHT'].map((name, k) => [name, [[2 * k, 8 + 2 * k], [2 * k + 1, 9 + 2 * k]]]) },
+};
+// The arms of a ship's cargo grids, or null (also when the grids are not the ones the arms were made for).
+export function gridArms(ship) {
+  const lay = HULL_ARMS[ship?.slug];
+  if (!lay) return null;
+  const used = lay.arms.flatMap(([, rows]) => rows.flat());
+  return used.length === ship.grids.length && used.every(gi => ship.grids[gi]) && new Set(used).size === used.length ? lay : null;
+}
 // CARGO: the hold after loading at the selected stop (or the next stop that loads), top-down, one layer at a time.
 function cargoBody(S, plan, sel, layer, H = S, frame = true) {
   if (!plan.loading) return `<div class="empty"><h1>No cargo grid</h1>Choose your ship in the MFD charts window (Hauling tab).</div>`;
@@ -213,8 +229,25 @@ function cargoBody(S, plan, sel, layer, H = S, frame = true) {
   const out = L.unloaded || (at > 0 ? plan.loading[at - 1].boxes.filter(b => b.dropStop === at) : []);
   const grids = plan.ship.grids, maxH = Math.max(...grids.map(g => g.h)), y = Math.min(Math.max(0, layer), maxH - 1);
   const area = frame ? { w: S * 0.42, h: H * 0.52 } : { w: S * 0.5, h: H * 0.7 };
-  const cols = Math.ceil(Math.sqrt(grids.length)), rows = Math.ceil(grids.length / cols);
-  const scale = Math.min(...grids.map(g => Math.min((area.w - cols * 12) / cols / g.w, (area.h - rows * 30) / rows / g.l)), S / 14);
+  const lay = gridArms(plan.ship), GAP = 4, PG = Math.round(S / 60), NUM = Math.round(S / 54) + 3, TITLE = Math.round(S / 60) + 4;
+  let scale, arms = [];
+  if (lay) { // as big as the arms allow: their widths (cells) side by side, their lengths one row of arms below the other
+    arms = lay.arms.map(([name, rows]) => ({ name, rows, n: Math.max(...rows.map(r => r.length)),
+      w: Math.max(...rows.map(r => r.reduce((t, gi) => t + grids[gi].w, 0))), l: rows.reduce((t, r) => t + Math.max(...r.map(gi => grids[gi].l)), 0) }));
+    const nr = Math.ceil(arms.length / lay.cols), at = (r, c) => arms.filter((_, i) => i % lay.cols === c && Math.floor(i / lay.cols) === r);
+    const sumW = Array.from({ length: lay.cols }, (_, c) => Math.max(...arms.filter((_, i) => i % lay.cols === c).map(a => a.w))).reduce((t, v) => t + v, 0);
+    const sumL = Array.from({ length: nr }, (_, r) => Math.max(...arms.filter((_, i) => Math.floor(i / lay.cols) === r).map(a => a.l))).reduce((t, v) => t + v, 0);
+    const n = Math.max(...arms.map(a => a.n)); // grids side by side in an arm, each with its 4 px edges
+    const fixedW = lay.cols * ((n - 1) * GAP + n * 8) + (lay.cols - 1) * PG + 8;
+    const fixedL = Array.from({ length: nr }, (_, r) => TITLE + Math.max(...Array.from({ length: lay.cols }, (_, c) => at(r, c)).flat().map(a => a.rows.length * NUM))).reduce((t, v) => t + v, 0) + (nr - 1) * PG;
+    // Narrow arms side by side leave the height unused: the grids then take more of the width (up to 55 %).
+    const byLength = Math.min((area.h - fixedL) / sumL, S / 14);
+    area.w = Math.min(Math.max(area.w, sumW * byLength + fixedW), S * (frame ? 0.55 : 0.6));
+    scale = Math.min((area.w - fixedW) / sumW, byLength);
+  } else {
+    const cols = Math.ceil(Math.sqrt(grids.length)), rows = Math.ceil(grids.length / cols);
+    scale = Math.min(...grids.map(g => Math.min((area.w - cols * 12) / cols / g.w, (area.h - rows * 30) / rows / g.l)), S / 14);
+  }
   const OPEN = '4px solid #ffd166', SHUT = '2px solid #2f9e4a';
   const fresh = new Set(L.loaded);
   // Each box shows its drop-off stop and contract letter (3A), so deliveries to the same stop can be told apart, and
@@ -222,7 +255,7 @@ function cargoBody(S, plan, sel, layer, H = S, frame = true) {
   const tagOf = b => plan.jobs[b.job]?.tag || '', codes = cargoCodes(plan), codeOf = b => codes[plan.jobs[b.job]?.cargo || ''] || '?';
   // Two lines (3A / SIL) as big as the box allows.
   const fontOf = b => Math.max(8, Math.round(Math.min(scale * 0.55, b.w * scale / 2, b.l * scale / 2.3)));
-  const html = grids.map((g, gi) => {
+  const gridHtml = grids.map((g, gi) => {
     const box = (b, cls) => `<div class="bx${cls}" style="left:${b.x * scale}px;top:${b.z * scale}px;width:${b.w * scale}px;height:${b.l * scale}px;background:${stopColour(b.dropStop)};${cls === ' out' ? `border-color:${stopColour(b.dropStop)};` : ''}font-size:${cls === ' out' ? Math.max(9, Math.round(scale * 0.34)) : fontOf(b)}px">${cls === ' out' ? `<span>▼${esc(tagOf(b))} ${esc(codeOf(b))}</span>` : `${b.dropStop + 1}${esc(tagOf(b))}<i>${esc(codeOf(b))}</i>`}</div>`;
     const onLayer = b => b.grid === gi && b.y <= y && b.y + b.h > y;
     // Boxes coming off are dashed outlines on top, so cargo loaded into their spot does not hide them.
@@ -230,9 +263,13 @@ function cargoBody(S, plan, sel, layer, H = S, frame = true) {
     const a = g.access || ['rear'], side = f => (a.includes(f) ? OPEN : SHUT);
     const border = `border-top:${side('front')};border-bottom:${side('rear')};border-left:${side('left')};border-right:${side('right')}`;
     const top = a.includes('top') ? ' · open top' : '';
-    const label = grids.length > 4 ? `${gi + 1}${top ? ' ↑' : ''}` : `${grids.length > 1 ? `grid ${gi + 1} · ` : ''}${g.w}×${g.h}×${g.l} · max ${g.maxBox}${top}`;
+    const label = lay ? `${gi + 1}` : grids.length > 4 ? `${gi + 1}${top ? ' ↑' : ''}` : `${grids.length > 1 ? `grid ${gi + 1} · ` : ''}${g.w}×${g.h}×${g.l} · max ${g.maxBox}${top}`;
     return `<div class="gr">${label}<div class="cells" style="width:${g.w * scale}px;height:${g.l * scale}px;${border}${y >= g.h ? ';opacity:.3' : ''}">${boxes}</div></div>`;
-  }).join('');
+  });
+  const html = lay
+    ? `<div style="display:grid;grid-template-columns:repeat(${lay.cols},auto);gap:${PG}px;justify-content:start;align-items:start">${arms.map(a =>
+      `<div class="arm"><div class="an">${esc(a.name)}</div>${a.rows.map(r => `<div style="display:flex;gap:${GAP}px">${r.map(gi => gridHtml[gi]).join('')}</div>`).join('')}</div>`).join('')}</div>`
+    : gridHtml.join('');
   const offBoxes = L.boxes.filter(b => b.grid < 0).sort((a, b) => a.dropStop - b.dropStop || b.scu - a.scu);
   const offHtml = offBoxes.length ? `<div class="gr" style="align-items:flex-start;width:100%">Off grid (cabin, ramp): ${offBoxes.reduce((t, b) => t + b.scu, 0)}/${plan.ship.offGrid?.scu || 0} SCU · boxes as stop, contract, cargo·SCU<div style="display:flex;flex-wrap:wrap;gap:3px">${offBoxes.map(b =>
     `<div class="bx${fresh.has(b.id) ? '' : ' old'}" style="position:static;flex-direction:row;width:${Math.round(S / 11 + b.scu * 4)}px;height:${Math.round(S / 30)}px;background:${stopColour(b.dropStop)};font-size:${Math.round(S / 60)}px">${b.dropStop + 1}${esc(tagOf(b))} ${esc(codeOf(b))}·${b.scu}</div>`).join('')}</div></div>` : '';

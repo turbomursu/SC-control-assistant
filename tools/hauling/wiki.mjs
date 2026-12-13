@@ -57,6 +57,21 @@ export function shipGrids(vehicle) {
     maxBox: g.max_scu_box || vehicle.cargo_limits?.max_scu_box || 32, external: !!g.external,
   }));
 }
+// Grids the API has wrong, as found in the game: { ship name: [the API's grids as 'w×h×l' (the fix applies only while
+// the API still has these), the grids to use instead] }. New grids go after the API's, so grid numbers stay the same.
+const SHIP_FIXES = {
+  // One 5×3×8 grid for 16 SCU boxes in the API; in the game the hold takes 8 boxes of 8 SCU, and the space left over
+  // (a layer on top and a strip at the side) only boxes up to 2 SCU.
+  'Zeus Mk II CL': [['5×3×8', '2×2×1', '2×2×1'], g => [
+    { ...g[0], w: 4, h: 2, l: 8, scu: 64, maxBox: 8 }, g[1], g[2],
+    { ...g[0], w: 5, h: 1, l: 8, scu: 40, maxBox: 2 }, { ...g[0], w: 1, h: 2, l: 8, scu: 16, maxBox: 2 }]],
+};
+export function fixShips(ships) {
+  return ships.map(ship => {
+    const fix = SHIP_FIXES[ship.name];
+    return fix && ship.grids.map(g => `${g.w}×${g.h}×${g.l}`).join() === fix[0].join() ? { ...ship, grids: fix[1](ship.grids) } : ship;
+  });
+}
 const loadShips = async () => (await allPages('vehicles', { 'filter[cargo_capacity]': '>0' }))
   .map(v => ({ name: v.name, slug: v.slug, capacity: v.cargo_capacity, grids: shipGrids(v) }))
   .filter(v => v.grids.length)
@@ -81,7 +96,7 @@ export async function loadWiki(dir, { offline = false } = {}) {
     get('places', loadPlaces), get('cargo-ships', loadShips), get('commodities', loadCommodities), get('boxes', loadBoxes)]);
   const errors = [places, ships, commodities, boxes].filter(x => x?.error).map(x => x.error);
   const ok = x => (x && !x.error ? x : null);
-  return { places: ok(places) || [], ships: ok(ships) || [], commodities: ok(commodities) || [], boxes: ok(boxes) || BOX_FALLBACK, errors };
+  return { places: ok(places) || [], ships: fixShips(ok(ships) || []), commodities: ok(commodities) || [], boxes: ok(boxes) || BOX_FALLBACK, errors };
 }
 
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);

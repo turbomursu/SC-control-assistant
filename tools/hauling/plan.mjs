@@ -2,6 +2,9 @@
 // MFD charts window -> jobs -> ordered stops (route.mjs) -> loading suggestion (packing.mjs).
 import { activeHauls } from './missions.mjs';
 import { matchName, norm } from './wiki.mjs';
+
+// A Lagrange station's designator ("HUR-L2 ").
+const DESIGNATOR = /^[A-Z]{3,4}-L\d\s+/;
 import { planRoute } from './route.mjs';
 import { planLoading, offGridSpots } from './packing.mjs';
 
@@ -45,14 +48,21 @@ export function buildHaulPlan({ missions, wiki, resolveAll, overrides = {}, scan
   const objs = contracts.flatMap(m => Object.values(m.objectives).map(x => ({ m, x })));
   const resolved = new Map();
   if (resolveAll) resolveAll(objs.map(({ x }) => x.pos)).forEach((r, i) => resolved.set(key(objs[i].m, objs[i].x), r));
+  // Contracts and scans often leave out a station's Lagrange designator ("Faithful Dream Station" for
+  // "HUR-L2 Faithful Dream Station"), so names are also matched without it.
+  const places = wiki.places.filter(p => p.type !== 'Star');
+  const bare = places.filter(p => DESIGNATOR.test(p.name)).map(p => ({ name: p.name.replace(DESIGNATOR, ''), p }));
   const byName = name => {
     if (!name || isSystemName(name)) return null;
-    const hit = matchName(name, wiki.places.filter(p => p.type !== 'Star'), { min: 0.8 });
-    return hit ? hit.item : null;
+    const hit = matchName(name, places, { min: 0.8 });
+    const short = DESIGNATOR.test(name) ? null : matchName(name, bare, { min: 0.8 });
+    return short && (!hit || short.score > hit.score) ? short.item.p : hit ? hit.item : null;
   };
   const makePlace = (name, wikiPlace, unknownKey = null) => {
     const p = wikiPlace;
-    const label = name && !isSystemName(name) ? name : p?.name || name || (unknownKey ? 'Unknown place' : '?');
+    // The contract's own wording, unless it is the same station without its designator: then the full name.
+    const full = p && DESIGNATOR.test(p.name) && name && !DESIGNATOR.test(name) && matchName(name, [p.name.replace(DESIGNATOR, '')], { min: 0.6 });
+    const label = full ? p.name : name && !isSystemName(name) ? name : p?.name || name || (unknownKey ? 'Unknown place' : '?');
     const placeKey = p ? p.id : name && !isSystemName(name) ? 'name:' + norm(label) : 'unknown:' + unknownKey;
     return { key: placeKey, name: label, system: p?.system || null, body: p?.frame || null, pos: p ? { x: p.x, y: p.y, z: p.z } : null, known: !!p };
   };
@@ -138,9 +148,10 @@ export function buildHaulPlan({ missions, wiki, resolveAll, overrides = {}, scan
   for (const x of o.manual || []) {
     const id = 'manual_' + x.id;
     const tag = (manualTags[x.title || x.id] ||= nextTag());
-    if (done.has(id)) { info[id] = { mission: null, manual: x.id, tag, title: x.title || 'Manual', cargo: x.cargo || null, scu: x.scu ?? null, unit: 'SCU', pickup: null, from: x.from || null, to: x.to, maxBox: x.maxBox || null, done: true }; continue; }
-    jobs.push({ id, scu: x.scu ?? null, from: x.from ? makePlace(x.from, byName(x.from), id + '_from') : null, to: makePlace(x.to, byName(x.to), id + '_to') });
-    info[id] = { mission: null, manual: x.id, tag, title: x.title || 'Manual', cargo: x.cargo || null, scu: x.scu ?? null, unit: 'SCU', pickup: null, from: x.from || null, to: x.to, maxBox: x.maxBox || null, done: false, pickedUp: !x.from };
+    const from = x.from ? makePlace(x.from, byName(x.from), id + '_from') : null, to = makePlace(x.to, byName(x.to), id + '_to');
+    if (done.has(id)) { info[id] = { mission: null, manual: x.id, tag, title: x.title || 'Manual', cargo: x.cargo || null, scu: x.scu ?? null, unit: 'SCU', pickup: null, from: from?.name || null, to: to.name, maxBox: x.maxBox || null, done: true }; continue; }
+    jobs.push({ id, scu: x.scu ?? null, from, to });
+    info[id] = { mission: null, manual: x.id, tag, title: x.title || 'Manual', cargo: x.cargo || null, scu: x.scu ?? null, unit: 'SCU', pickup: null, from: from?.name || null, to: to.name, maxBox: x.maxBox || null, done: false, pickedUp: !x.from };
   }
 
   const route = planRoute(jobs, { capacity });
