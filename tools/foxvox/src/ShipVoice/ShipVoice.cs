@@ -186,7 +186,7 @@ namespace ScShipVoice
         {
             public string Value, Name;
             public int[] Levels;      // high to low
-            public bool Armed = true; // shields: only after they have been up, so charging isn't reported
+            public bool Armed = true; // shields and boost: only after they have been up, so charging isn't reported
             public int Said = 101;    // the lowest level already said
             public int Low;           // readings in a row below the next level
             public bool JustSaid;     // warned on this reading
@@ -202,6 +202,8 @@ namespace ScShipVoice
         private static Watch[] _body = FreshBody();
         private static long _unsafeSince, _unsafeSaid, _asked;
         private static int _tries;
+        private static bool _drained;      // shields have been low since they were last full
+        private static int _sameShields;   // readings in a row that were low (while not drained) or full (while drained)
 
         private static Watch[] Fresh() => new[]
         {
@@ -209,6 +211,7 @@ namespace ScShipVoice
             new Watch { Value = "SC_Hull", Name = "Hull", Levels = At("hull", 75, 50, 25) },
             new Watch { Value = "SC_HydrogenFuel", Name = "Hydrogen fuel", Levels = At("hydrogen", 25, 10) },
             new Watch { Value = "SC_QuantumFuel", Name = "Quantum fuel", Levels = At("quantum", 25, 10) },
+            new Watch { Value = "SC_Boost", Name = "Boost", Levels = At("boost", 30), Armed = false },
         };
 
         private static Watch[] FreshBody() => new[]
@@ -296,18 +299,33 @@ namespace ScShipVoice
             else { _unsafeSince = _unsafeSaid = 0; _tries = 0; }
             AskForHelmet(T, time);
             if (T("SC_Health") != "0") text = Run(_body, T, false, text); // nothing to warn about once dead
-            if (T("SC_InShip") != "True") { _watches[0].Armed = false; Damage.Reset(); }
+            if (T("SC_InShip") != "True") { foreach (var w in _watches) if (w.Value == "SC_Shields" || w.Value == "SC_Boost") w.Armed = false; Damage.Reset(); ShieldsFull(-1, false); }
             else
             {
-                if (T("SC_Ship") != _ship) { _ship = T("SC_Ship"); _watches = Fresh(); Damage.Reset(); }
+                if (T("SC_Ship") != _ship) { _ship = T("SC_Ship"); _watches = Fresh(); Damage.Reset(); ShieldsFull(-1, false); }
                 // Shields are off by design in NAV mode and when switched off.
                 var shieldsUp = T("SC_Mode") == "SCM" && T("SC_ShieldsOn") == "True";
                 text = Run(_watches, T, shieldsUp, text);
                 hits = Damage.Check(T, shieldsUp && T("SC_ModeReady") == "True", time, LevelDue);
+                if (ShieldsFull(int.TryParse(T("SC_Shields"), out var level) ? level : -1, shieldsUp)) hits = hits == null ? "Shields full." : hits + " Shields full.";
             }
             if (text != null) text = "Warning. " + text;
             if (hits != null) text = text == null ? hits : hits + " " + text;
             return warnHelmet ? (text == null ? "Helmet! Helmet!" : "Helmet! Helmet! " + text) : text;
+        }
+
+        // True once when the shields are full again after having been low: after a fight, or charged up after NAV mode.
+        // Both must last two readings. Small dips say nothing. "shields full =" in alert-levels.txt sets how low is low; empty = never.
+        private static bool ShieldsFull(int now, bool shieldsUp)
+        {
+            var low = At("shields full", 90);
+            if (!shieldsUp || low.Length == 0) { _drained = false; _sameShields = 0; return false; }
+            if (now < 0) return false;
+            if (_drained ? now < 100 : now > low[0]) { _sameShields = 0; return false; }
+            if (++_sameShields < 2) return false;
+            _sameShields = 0;
+            _drained = !_drained;
+            return !_drained;
         }
 
         // True when a level warning for this value has just been said or is about to be, so the hit isn't announced on top of it.
@@ -344,6 +362,11 @@ namespace ScShipVoice
                     if (w.Levels.Length == 0) continue;
                     if (now >= Math.Min(100, w.Levels[0] + Recover)) w.Armed = true;
                     if (!w.Armed) continue;
+                }
+                if (w.Value == "SC_Boost" && !w.Armed)
+                {
+                    if (w.Levels.Length > 0 && now >= Math.Min(100, w.Levels[0] + Recover)) w.Armed = true;
+                    else continue;
                 }
                 if (w.Said <= 100 && now >= Math.Min(100, w.Said + Recover))
                 {

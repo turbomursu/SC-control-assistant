@@ -242,7 +242,7 @@ Limitations:
 ### FoxVox: spoken status and alerts
 
 With FoxVox installed, MFD charts starts it with its own Star Citizen library: spoken warnings about
-hits, low shields, hull and fuel, low health and oxygen, hunger, thirst and a missing helmet, voice commands such as "fuel status", and Left Alt + H
+hits, low shields, hull, fuel and boost, low health and oxygen, hunger, thirst and a missing helmet, "Shields full" once they have recovered, voice commands such as "fuel status", and Left Alt + H
 to put on a helmet that hangs on your suit where the air can't be breathed. The **FoxVox** tab turns the automatic start off
 and opens the push-to-talk and alert level settings. A FoxVox that is already open is left alone, with the library it has.
 The library, plugins and settings FoxVox uses are in `data\foxvox`; the sources are in `tools\foxvox` (`build.cmd` builds

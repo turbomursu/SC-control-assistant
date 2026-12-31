@@ -933,7 +933,7 @@ foreach ($b in @(
   $btn = New-Object System.Windows.Forms.Button; $btn.Text = $b[0]; $btn.SetBounds($x, 78, 180, 30); $btn.Font = $uiFont; $btn.Add_Click($b[1]); $foxTab.Controls.Add($btn); $x += 190
 }
 function Open-FoxFile($name) { try { Initialize-FoxVox; Start-Process notepad.exe ('"' + (Join-Path $foxDir $name) + '"') } catch { $script:foxError = $_.Exception.Message } }
-$foxHelp = New-Label ("FoxVox warns you out loud about hits, low shields, hull and fuel, low health and oxygen, hunger and thirst, and a missing helmet, and answers voice commands:`n`n" +
+$foxHelp = New-Label ("FoxVox warns you out loud about hits, low shields, hull, fuel and boost, low health and oxygen, hunger and thirst, and a missing helmet, tells you when the shields are full again, and answers voice commands:`n`n" +
   "fuel status, shield status, hull status, ship status, weapon status, countermeasure status, quantum status, gear status, mode status, health status, elevator status, where am I, stop talking, sound check, alerts on, alerts off`n`n" +
   "In air you can't breathe it presses Left Alt + H to put on a helmet that hangs on your suit. Restart FoxVox after changing the push-to-talk button or the alert levels.") 10 122 900
 $foxHelp.Height = 170; $foxHelp.TextAlign = 'TopLeft'; $foxTab.Controls.Add($foxHelp)
