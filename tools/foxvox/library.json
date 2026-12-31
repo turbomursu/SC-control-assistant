@@ -1,0 +1,236 @@
+{
+ "Name": "Star Citizen",
+ "EnhanceRecognition": true,
+ "Culture": "en-GB",
+ "DefaultTTS": {
+  "TtsText": null,
+  "Settings": {
+   "Voice": "Microsoft Hazel Desktop",
+   "Volume": 100
+  }
+ },
+ "Plugins": [
+  {
+   "FileName": ".\\ScShipFoxVox.dll",
+   "Enabled": true,
+   "DisableEval": true,
+   "VariableControl": true,
+   "VariablesMethod": "ScShipFoxVox.ShipData.GetShipData"
+  },
+  {
+   "FileName": ".\\ScShipVoice6.dll",
+   "Enabled": true,
+   "DisableEval": true,
+   "VoiceControl": true,
+   "VoiceMethod": "ScShipVoice.ShipVoice.GetVoiceCommands",
+   "SpeechHandler": "ScShipVoice.ShipVoice.OnVoice"
+  },
+  {
+   "FileName": ".\\ScShipAlerts6.dll",
+   "Enabled": true,
+   "DisableEval": true,
+   "VariableControl": true,
+   "VariablesMethod": "ScShipAlerts.ShipAlerts.GetAlertState"
+  }
+ ],
+ "AliasSettings": {
+  "Ready": "C:\\Windows\\Media\\Speech On.wav",
+  "Complete": "C:\\Windows\\Media\\Chimes.wav",
+  "Failed": "C:\\Windows\\Media\\Chord.wav"
+ },
+ "CancellationCommand": {
+  "VoiceCommandKeys": [
+   {
+    "Keys": [
+     {
+      "Key": "Cancel"
+     },
+     {
+      "Key": "Terminate"
+     }
+    ]
+   },
+   {
+    "Keys": [
+     {
+      "Key": "Command"
+     },
+     {
+      "Key": "All"
+     },
+     {
+      "Key": "Instruction"
+     }
+    ]
+   }
+  ]
+ },
+ "PauseRecognitionCommand": {
+  "VoiceCommandKeys": [
+   {
+    "Keys": [
+     {
+      "Key": "Pause"
+     },
+     {
+      "Key": "Stop"
+     },
+     {
+      "Key": "Suspend"
+     },
+     {
+      "Key": "Halt"
+     }
+    ]
+   },
+   {
+    "Keys": [
+     {
+      "Key": "Recognition"
+     },
+     {
+      "Key": "Listening"
+     },
+     {
+      "Key": "Voice"
+     },
+     {
+      "Key": "Speech"
+     }
+    ]
+   }
+  ]
+ },
+ "ResumeRecognitionCommand": {
+  "VoiceCommandKeys": [
+   {
+    "Keys": [
+     {
+      "Key": "Resume"
+     },
+     {
+      "Key": "Start"
+     },
+     {
+      "Key": "Begin"
+     }
+    ]
+   },
+   {
+    "Keys": [
+     {
+      "Key": "Recognition"
+     },
+     {
+      "Key": "Listening"
+     },
+     {
+      "Key": "Voice"
+     },
+     {
+      "Key": "Speech"
+     }
+    ]
+   }
+  ]
+ },
+ "NewAliasCommand": {
+  "VoiceCommandKeys": [
+   {
+    "Keys": [
+     {
+      "Key": "Create"
+     },
+     {
+      "Key": "New"
+     },
+     {
+      "Key": "Add"
+     }
+    ]
+   },
+   {
+    "Keys": [
+     {
+      "Key": "Alias"
+     }
+    ]
+   }
+  ],
+  "SoundFile": "C:\\Windows\\Media\\notify.wav"
+ },
+ "SpellCommand": {
+  "VoiceCommandKeys": [
+   {
+    "Keys": [
+     {
+      "Key": "Spell Out"
+     }
+    ]
+   }
+  ],
+  "SoundFile": "C:\\Windows\\Media\\Windows Information Bar.wav"
+ },
+ "CommandGroups": [],
+ "KeyCommandGroups": [
+  {
+   "Commands": [
+    {
+     "Conditions": [
+      {
+       "Variables": [
+        {
+         "Name": "SC_PutHelmetOn",
+         "Value": "True"
+        }
+       ]
+      }
+     ],
+     "Outputs": [
+      {
+       "Name": "Left Alt + H",
+       "Outputs": [
+        {
+         "Kind": 0,
+         "Value": 120
+        },
+        {
+         "Kind": 2,
+         "Value": 60
+        },
+        {
+         "Kind": 0,
+         "Value": 51
+        },
+        {
+         "Kind": 2,
+         "Value": 80
+        },
+        {
+         "Kind": 1,
+         "Value": 51
+        },
+        {
+         "Kind": 2,
+         "Value": 60
+        },
+        {
+         "Kind": 1,
+         "Value": 120
+        }
+       ]
+      }
+     ],
+     "Name": "Put helmet on"
+    }
+   ],
+   "Name": "Automatic helmet"
+  }
+ ],
+ "VJoysticks": [
+  1
+ ],
+ "StartVoiceEnabled": true,
+ "StartKeyEnabled": true,
+ "UseMSSpeech": true
+}

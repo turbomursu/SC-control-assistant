@@ -886,6 +886,58 @@ $shipNote = New-Label 'Click a box, then press the MFD button you want. A button
 $shipNote.Height = 40; $shipNote.TextAlign = 'TopLeft'; $shipTab.Controls.Add($shipNote); $y += 44
 $shipState = New-Label '' 10 $y 900; $shipTab.Controls.Add($shipState)
 
+# FoxVox: spoken ship status, alerts and the automatic helmet (tools\foxvox). Started with the Star Citizen library when this
+# window starts. A FoxVox that is already open is left as it is, whatever library it has. It stays open when this window closes.
+$foxDir = Join-Path $app 'data\foxvox'; $script:foxError = ''; $script:foxNote = ''
+function Get-FoxVoxExe {
+  foreach ($k in 'HKCU:\Software\Classes\FoxVox.Library\shell\open\command', 'HKLM:\Software\Classes\FoxVox.Library\shell\open\command') {
+    $c = (Get-ItemProperty $k -ErrorAction SilentlyContinue).'(default)'
+    if ($c -match '^"([^"]+\.exe)"' -and (Test-Path -LiteralPath $Matches[1])) { return $Matches[1] }
+  }
+  $f = Join-Path $env:ProgramFiles 'FoxVox\FoxVox.exe'; if (Test-Path -LiteralPath $f) { $f }
+}
+function Test-FoxVoxOn { $v = (Read-Settings).foxvox; $null -eq $v -or [bool]$v }
+function Initialize-FoxVox {
+  $node = Join-Path $app 'runtime\node.exe'; if (-not (Test-Path $node)) { $node = 'node.exe' }
+  $r = & $node (Join-Path $app 'tools\foxvox\foxvox.mjs') --prepare | ConvertFrom-Json
+  if (-not $r -or -not (Test-Path -LiteralPath (Join-Path $foxDir 'Star Citizen.fvx'))) { throw 'The Star Citizen library could not be written.' }
+  $script:foxNote = if (@($r.waiting).Count) { ' New FoxVox plugins are waiting: close FoxVox and start it again.' } else { '' }
+}
+function Start-FoxVox {
+  $script:foxError = ''
+  try {
+    $exe = Get-FoxVoxExe; if (-not $exe) { return }
+    Initialize-FoxVox
+    if (@(Get-Process FoxVox -ErrorAction SilentlyContinue).Count) { return }
+    Start-Process $exe -ArgumentList ('"' + (Join-Path $foxDir 'Star Citizen.fvx') + '"') -WorkingDirectory $foxDir
+  } catch { $script:foxError = $_.Exception.Message }
+}
+function Get-FoxVoxText {
+  if ($script:foxError) { return "FoxVox could not be started: $($script:foxError)" }
+  $p = @(Get-Process FoxVox -ErrorAction SilentlyContinue)[0]
+  if (-not $p) { if (Get-FoxVoxExe) { return 'FoxVox is not running.' } else { return 'FoxVox is not installed on this computer.' } }
+  $lib = if ($p.MainWindowTitle -match ' - (.+)$') { $Matches[1] } else { '' }
+  if (-not $lib) { "FoxVox is running.$($script:foxNote)" }
+  elseif ($lib -like 'Star Citizen*') { "FoxVox is running with the library $lib.$($script:foxNote)" }
+  else { "FoxVox is running with another library: $lib. Close it and click Start FoxVox to use the Star Citizen one." }
+}
+$foxTab = New-Object System.Windows.Forms.TabPage('FoxVox'); $foxTab.AutoScroll = $true; $deviceTabs.TabPages.Insert(2, $foxTab)
+$foxCheck = New-Object System.Windows.Forms.CheckBox; $foxCheck.Text = 'Start FoxVox with the Star Citizen library when MFD charts starts'; $foxCheck.SetBounds(10, 12, 600, 26); $foxCheck.Font = $uiFont
+$foxCheck.Checked = Test-FoxVoxOn; $foxCheck.Add_CheckedChanged({ Save-Setting 'foxvox' $foxCheck.Checked }); $foxTab.Controls.Add($foxCheck)
+$foxState = New-Label '' 10 44 900; $foxTab.Controls.Add($foxState)
+$x = 10
+foreach ($b in @(
+    @('Start FoxVox', { Start-FoxVox }),
+    @('Push-to-talk button...', { Open-FoxFile 'ptt.txt' }),
+    @('Alert levels...', { Open-FoxFile 'alert-levels.txt' }))) {
+  $btn = New-Object System.Windows.Forms.Button; $btn.Text = $b[0]; $btn.SetBounds($x, 78, 180, 30); $btn.Font = $uiFont; $btn.Add_Click($b[1]); $foxTab.Controls.Add($btn); $x += 190
+}
+function Open-FoxFile($name) { try { Initialize-FoxVox; Start-Process notepad.exe ('"' + (Join-Path $foxDir $name) + '"') } catch { $script:foxError = $_.Exception.Message } }
+$foxHelp = New-Label ("FoxVox warns you out loud about hits, low shields, hull and fuel, hunger and thirst, and a missing helmet, and answers voice commands:`n`n" +
+  "fuel status, shield status, hull status, ship status, weapon status, countermeasure status, quantum status, gear status, mode status, health status, elevator status, where am I, stop talking, sound check, alerts on, alerts off`n`n" +
+  "In air you can't breathe it presses Left Alt + H to put on a helmet that hangs on your suit. Restart FoxVox after changing the push-to-talk button or the alert levels.") 10 122 900
+$foxHelp.Height = 170; $foxHelp.TextAlign = 'TopLeft'; $foxTab.Controls.Add($foxHelp)
+
 # Preview: both MFDs' hauling pages as the watcher rendered them.
 $previewGrid = New-Object System.Windows.Forms.TableLayoutPanel; $previewGrid.Dock = 'Fill'; $previewGrid.ColumnCount = 2; $previewGrid.RowCount = 1
 [void]$previewGrid.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle('Percent', 50))); [void]$previewGrid.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle('Percent', 50)))
@@ -907,6 +959,7 @@ function Update-HaulingUi {
   $s = Read-Status
   $text = if ($s -and $s.ship) { if ($s.ship.error) { "Ship pages: $($s.ship.error)" } else { "Ship page in the browser: http://127.0.0.1:$($s.ship.port)" } } else { '' }
   if ($shipState.Text -ne $text) { $shipState.Text = $text }
+  $text = Get-FoxVoxText; if ($foxState.Text -ne $text) { $foxState.Text = $text }
 }
 
 $tray = New-Object System.Windows.Forms.NotifyIcon
@@ -937,6 +990,7 @@ $imageTimer.Add_Tick({
   })
 $imageTimer.Start()
 $control.Show()
+if (Test-FoxVoxOn) { Start-FoxVox }
 Invoke-Tick
 $timer.Start()
 try { [System.Windows.Forms.Application]::Run() } finally {

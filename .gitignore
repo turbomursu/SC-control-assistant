@@ -3,3 +3,5 @@ data/
 test-results/
 playwright-report/
 dist/
+tools/foxvox/src/*/bin/
+tools/foxvox/src/*/obj/

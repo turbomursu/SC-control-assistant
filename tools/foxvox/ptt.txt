@@ -1,0 +1,4 @@
+# Push-to-talk button for the FoxVox voice commands. Without one, commands are always answered.
+# Remove the # from the last line and put in your controller's IDs and button number. The IDs are in Windows' Device Manager,
+# in the controller's Properties > Details > Hardware Ids. Restart FoxVox after changing this file. Alerts never need the button.
+# VID_4098&PID_BD64 button 16
