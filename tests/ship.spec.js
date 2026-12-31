@@ -98,6 +98,15 @@ test('shields are grey in NAV mode, where the game drains them, and red when low
   expect(pageHtml('combat', f)).toContain('f fr m"');
 });
 
+test('Combat shows staggered fire and gimbals; Systems shows every power state and weapon setting the game sends', () => {
+  const f = scene(3); Object.assign(f.weapons.settings, { staggered_fire: true, gimbals_locked: false });
+  const combat = pageHtml('combat', f), systems = pageHtml('systems', f);
+  expect(combat).toContain('<span class="c ">STAGGERED FIRE'); expect(combat).toContain('<span class="c o">GIMBALS LOCKED');
+  for (const k of [...Object.keys(f.vehicle.state.power), ...Object.keys(f.weapons.settings)]) expect(systems).toContain('>' + k.replace(/_/g, ' ').toUpperCase() + '<');
+  f.weapons.settings = null;
+  expect(pageHtml('combat', f)).not.toContain('GIMBALS');
+});
+
 test('values for FoxVox leave the balance out and mark unknown fuel', () => {
   const list = values(scene(4), log(95, Date.now()));
   expect(list).not.toContain('123456');

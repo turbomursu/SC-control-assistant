@@ -77,11 +77,12 @@ export function pageHtml(page, frame, log = null, { status = '', shieldOrder = F
     combat() {
       if (!v) return noShip();
       const guns = w?.weapons || [], hits = lights(v).filter(([, c]) => c === 'w' || c === 'x');
+      const aim = [['STAGGERED FIRE', w?.settings?.staggered_fire], ['GIMBALS LOCKED', w?.settings?.gimbals_locked]].filter(([, on]) => has(on)).map(([t, on]) => [t, on ? '' : 'o']);
       return head + grid([shieldGauge(), gauge('BOOST', boost), big('SPEED', num(i?.speed, 0, 'm/s')),
         big('DECOYS', num(inTurret(amount(w, 'DECOY')))), big('NOISE', num(inTurret(amount(w, 'NOISE')))), big('G-FORCE', num(i?.g_meter?.current, 1, 'g'))]) +
         `<div class="mid">${shieldSquare(v.shields?.faces?.length ? v.shields.faces : has(shields) ? [shields] : [], v.health, shieldOrder, nav)}</div>` +
         `<div class="warn">${sec('WARNINGS', hits.length ? chips(hits) : '<span class="m">None</span>')}</div>` +
-        sec('WEAPONS', guns.length ? rows([...guns.slice(0, guns.length > 10 ? 9 : 10).map(g => [esc(g.name.replace(/_\d{6,}$/, '').replace(/_/g, ' ')), g.ready_to_fire ? 'Ready' : g.is_powered ? 'Not ready' : 'No power', g.ready_to_fire ? '' : 'w']), ...(guns.length > 10 ? [['More weapons', guns.length - 9]] : [])], guns.length < 4) : '<span class="m">None sent</span>');
+        sec('WEAPONS', (aim.length ? `<div class="aim">${chips(aim)}</div>` : '') + (guns.length ? rows([...guns.slice(0, guns.length > 10 ? 9 : 10).map(g => [esc(g.name.replace(/_\d{6,}$/, '').replace(/_/g, ' ')), g.ready_to_fire ? 'Ready' : g.is_powered ? 'Not ready' : 'No power', g.ready_to_fire ? '' : 'w']), ...(guns.length > 10 ? [['More weapons', guns.length - 9]] : [])], guns.length < 4) : '<span class="m">None sent</span>'));
     },
     systems() {
       if (!v) return noShip();
