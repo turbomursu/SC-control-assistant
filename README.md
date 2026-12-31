@@ -12,10 +12,15 @@ existing app if it is already running.
 Only hauling? Double-click **Hauling Planner.cmd** instead (see
 [Hauling planner without MFDs](#hauling-planner-without-mfds)).
 
+**Installer** (GitHub Releases, `SC-Control-Assistant-Setup-<version>.exe`): run it and choose the folder. It is not
+signed, so Windows may warn you: click **More info**, then **Run anyway**. Node.js is included and no administrator rights
+are needed. To update, run the new one and choose the folder of the old version, also one unzipped by hand: the `data`
+folder with your settings and projects is kept. Uninstall in Windows **Settings > Apps**; it asks before deleting `data`.
+
 **From a release zip** (GitHub Releases, `SC-Control-Assistant-<version>.zip`): unzip it somewhere you can write
 to, such as Documents (not Program Files), and use the same `.cmd` files. The zip includes Node.js
 (`runtime\node.exe`), so nothing needs installing; `START HERE.txt` explains the rest. To update, unzip the new version
-and copy the `data` folder over from the old one. `node tools/release/build-app.mjs` builds the zip from the committed
+and copy the `data` folder over from the old one. `node tools/release/build-app.mjs` builds the zip and the installer (with Inno Setup 6) from the committed
 files into `dist\control-assistant` (version from `package.json`).
 
 Requires Node.js 22+ (already available on this machine, or the one in a release zip) and a modern browser.

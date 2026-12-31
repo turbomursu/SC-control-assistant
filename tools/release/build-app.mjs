@@ -1,6 +1,7 @@
 // Builds the SC Control Assistant release (Windows): node tools/release/build-app.mjs
 // Output in dist/control-assistant/:
 //   SC-Control-Assistant-<version>.zip   the app with Node.js included: unzip and double-click Start Editor.cmd
+//   SC-Control-Assistant-Setup-<version>.exe   the same files as an installer (app-setup.iss; needs Inno Setup 6)
 //   SHA256SUMS.txt
 // The zip holds the files git tracks (no tests, CI or release scripts; never data\), this computer's node.exe in
 // runtime\ (the .cmd launchers and the MFD charts window use it when it is there), and START HERE.txt.
@@ -57,12 +58,13 @@ fs.writeFileSync(path.join(STAGE, 'START HERE.txt'), `${NAME} ${VERSION}
 2. Double-click one of:
    - Start Editor.cmd     the controller viewer and bindings editor, in your browser
                           (http://127.0.0.1:4173). Keep its console window open; close it to stop.
-   - MFD Charts.cmd       button charts and the hauling planner on the MFD screens (runs in the tray)
+   - MFD Charts.cmd       button charts, live ship pages and the hauling planner on the MFD screens (runs in the tray)
    - Hauling Planner.cmd  the hauling planner on its own, in one window
 3. If Windows asks about running the .cmd files, choose More info, then Run anyway.
 
 Node.js is included (runtime\\node.exe); nothing else needs installing.
-To update, unzip the new version and copy the data folder from the old one into it.
+To update, unzip the new version and copy the data folder from the old one into it, or run the installer
+(SC-Control-Assistant-Setup) and choose this folder: it keeps the data folder.
 README.md has the full instructions. License: GPL-2.0-only (LICENSE).
 `.replace(/\n/g, '\r\n'));
 
@@ -98,6 +100,17 @@ step('Zip');
 const zip = path.join(DIST, `SC-Control-Assistant-${VERSION}.zip`);
 // Windows' own tar (bsdtar) writes a standard zip, with forward slashes in the paths.
 execFileSync(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe'), ['-a', '-c', '-f', zip, '-C', WORK, NAME], { stdio: ['ignore', 'pipe', 'inherit'] });
-fs.writeFileSync(path.join(DIST, 'SHA256SUMS.txt'), `${crypto.createHash('sha256').update(fs.readFileSync(zip)).digest('hex')}  ${path.basename(zip)}\n`);
+
+step('Installer');
+if (fs.existsSync(path.join(STAGE, 'data'))) throw new Error('The packed app has a data folder; it must not.');
+const iscc = [process.env.ISCC, ...[process.env.LOCALAPPDATA + '\\Programs', process.env['ProgramFiles(x86)'], process.env.ProgramFiles].map(d => d + '\\Inno Setup 6\\ISCC.exe')].find(f => f && fs.existsSync(f));
+if (!iscc) throw new Error('Inno Setup 6 was not found: https://jrsoftware.org/isdl.php');
+const compile = (out, ...more) => execFileSync(iscc, ['/Qp', `/DVersion=${VERSION}`, `/DStage=${STAGE}`, `/DOut=${out}`, ...more, path.join(ROOT, 'tools', 'release', 'app-setup.iss')], { stdio: ['ignore', 'ignore', 'inherit'] });
+compile(DIST);
+// --test-setup <folder>: also one with another name and id, to try installing without touching an installed app.
+if (process.argv.includes('--test-setup')) compile(path.resolve(process.argv[process.argv.indexOf('--test-setup') + 1]), '/DName=SC Control Assistant Test', '/DId=SCControlAssistantTest');
+
+fs.writeFileSync(path.join(DIST, 'SHA256SUMS.txt'), fs.readdirSync(DIST).filter(f => /\.(zip|exe)$/.test(f))
+  .map(f => `${crypto.createHash('sha256').update(fs.readFileSync(path.join(DIST, f))).digest('hex')}  ${f}\n`).join(''));
 fs.rmSync(WORK, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 for (const f of fs.readdirSync(DIST)) console.log(`  ${f}  ${(fs.statSync(path.join(DIST, f)).size / 1e6).toFixed(1)} MB`);
