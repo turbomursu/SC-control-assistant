@@ -30,9 +30,9 @@ const amount = (w, type) => { const list = (w?.countermeasures || []).filter(c =
 // Shield faces as a square around the hull. The game sends the faces without names, so which number is which side is a
 // setting: order lists the sides of face 1, 2, 3, 4.
 export const FACE_ORDER = ['front', 'rear', 'left', 'right'];
-export function shieldSquare(faces, hull, order = FACE_ORDER) {
+export function shieldSquare(faces, hull, order = FACE_ORDER, off = false) {
   const cls = { front: 'fr', rear: 're', left: 'le', right: 'ri' }, list = faces || [];
-  const face = (v, i, c) => `<div class="f ${c} ${level(v)}">${list.length > 1 ? `<small>${i + 1}</small>` : ''}${pct(v)}</div>`;
+  const face = (v, i, c) => `<div class="f ${c} ${off ? 'm' : level(v)}">${list.length > 1 ? `<small>${i + 1}</small>` : ''}${pct(v)}</div>`;
   const around = list.length === 1 ? face(list[0], 0, 'all') : list.slice(0, 4).map((v, i) => face(v, i, cls[order[i]])).join('');
   return `<div><div class="sq">${around}<div class="hull"><span class="k">HULL</span><b class="${level(hull, 0.75, 0.5)}">${pct(hull)}</b></div></div>` +
     (list.length > 4 ? `<div class="m">${list.slice(4).map((v, i) => `Face ${i + 5}: ${pct(v)}`).join(' · ')}</div>` : '') + '</div>';
@@ -45,6 +45,8 @@ export function pageHtml(page, frame, log = null, { status = '', shieldOrder = F
   const fl = v?.flight, i = fl?.instruments, q = v?.quantum_travel, gunner = /GUNNER$/.test(s?.crew_role || '');
   const inTurret = x => gunner && x === 0 ? null : x; // the game sends 0 for fuel and countermeasures to a gunner
   const mode = { NAVIGATION: 'NAV', SCM: 'SCM', STEALTH: 'STEALTH' }[(v?.master_mode?.mode || '').replace('VEHICLE_MASTER_MODE_', '')] || none;
+  // NAV mode drains the shields to 0 by itself: grey, so that red always means trouble.
+  const nav = /NAVIGATION$/.test(v?.master_mode?.mode || ''), shieldGauge = () => (nav ? big('SHIELDS', pct(shields), 'm', shields) : gauge('SHIELDS', shields));
   const head = `<div class="hd"><b>${TITLES[page] || esc(page)}</b><span>${v ? esc(v.name || v.class_name) : ''}</span></div>`;
   const shields = shieldLevel(v?.shields), h2 = inTurret(i?.hydrogen_fuel), qf = inTurret(i?.quantum_fuel), boost = i?.boost?.reserves;
   const place = s?.location?.hierarchy?.at(-1), hot = has(env?.external_temperature) ? num(env.external_temperature, 0, '°C') : none;
@@ -55,7 +57,7 @@ export function pageHtml(page, frame, log = null, { status = '', shieldOrder = F
       if (!v) return noShip();
       const warn = lights(v).filter(([, c]) => c === 'w' || c === 'x');
       return head + grid([big('SPEED', num(i?.speed, 0, 'm/s')), big('MODE', mode), big('ALTITUDE', dist(i?.altitude)),
-        gauge('HULL', v.health, 0.75, 0.5), gauge('SHIELDS', shields), gauge('BOOST', boost),
+        gauge('HULL', v.health, 0.75, 0.5), shieldGauge(), gauge('BOOST', boost),
         gauge('HYDROGEN FUEL', h2, 0.25, 0.1), gauge('QUANTUM FUEL', qf, 0.25, 0.1), big('DECOYS / NOISE', `${num(inTurret(amount(w, 'DECOY')))} / ${num(inTurret(amount(w, 'NOISE')))}`)]) +
         sec('WARNINGS', warn.length ? chips(warn) : '<span class="m">None</span>') +
         sec('SHIP', chips([[deployed(fl?.state?.gear) ? 'GEAR DOWN' : 'GEAR UP', deployed(fl?.state?.gear) ? '' : 'o'], ...(has(fl?.state?.vtol) ? [['VTOL', deployed(fl.state.vtol) ? '' : 'o']] : []),
@@ -75,9 +77,9 @@ export function pageHtml(page, frame, log = null, { status = '', shieldOrder = F
     combat() {
       if (!v) return noShip();
       const guns = w?.weapons || [], hits = lights(v).filter(([, c]) => c === 'w' || c === 'x');
-      return head + grid([gauge('SHIELDS', shields), gauge('BOOST', boost), big('SPEED', num(i?.speed, 0, 'm/s')),
+      return head + grid([shieldGauge(), gauge('BOOST', boost), big('SPEED', num(i?.speed, 0, 'm/s')),
         big('DECOYS', num(inTurret(amount(w, 'DECOY')))), big('NOISE', num(inTurret(amount(w, 'NOISE')))), big('G-FORCE', num(i?.g_meter?.current, 1, 'g'))]) +
-        `<div class="mid">${shieldSquare(v.shields?.faces?.length ? v.shields.faces : has(shields) ? [shields] : [], v.health, shieldOrder)}</div>` +
+        `<div class="mid">${shieldSquare(v.shields?.faces?.length ? v.shields.faces : has(shields) ? [shields] : [], v.health, shieldOrder, nav)}</div>` +
         `<div class="warn">${sec('WARNINGS', hits.length ? chips(hits) : '<span class="m">None</span>')}</div>` +
         sec('WEAPONS', guns.length ? rows([...guns.slice(0, guns.length > 10 ? 9 : 10).map(g => [esc(g.name.replace(/_\d{6,}$/, '').replace(/_/g, ' ')), g.ready_to_fire ? 'Ready' : g.is_powered ? 'Not ready' : 'No power', g.ready_to_fire ? '' : 'w']), ...(guns.length > 10 ? [['More weapons', guns.length - 9]] : [])], guns.length < 4) : '<span class="m">None sent</span>');
     },

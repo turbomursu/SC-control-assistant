@@ -9,7 +9,7 @@ export const label=t=>`Test data: ${SCENES[scene(t)].toLowerCase()} (${scene(t)+
 export function frame(t){
  const n=scene(t),k=t%LEN/LEN,landed=n===0,lift=n===1,qt=n===2,fight=n===3,gun=n===4,foot=n===5,now=Date.now();
  const speed=landed?0:lift?mix(0,220,k):qt?mix(1000,280000,Math.min(1,Math.max(0,k*2-.5))):wave(t,3,120,320);
- const face=x=>fight?Math.max(0,1-k*x):gun?mix(.4,.9,k):1,faces=[face(1.1),face(.4),face(.7),face(.2)],hull=fight?mix(1,.68,Math.max(0,k*2-1)):n>3?.68:1;
+ const face=x=>qt?Math.max(0,1-k*4):fight?Math.max(0,1-k*x):gun?mix(.4,.9,k):1,faces=[face(1.1),face(.4),face(.7),face(.2)],hull=fight?mix(1,.68,Math.max(0,k*2-1)):n>3?.68:1;
  const h2=[.92,mix(.92,.8,k),.8,mix(.8,.22,k),0,.22][n],q=[.75,.75,mix(.75,.4,k),.4,null,.4][n];
  const a=x=>'ANNUNCIATOR_STATE_'+x,dep=x=>'VEHICLE_COMPONENT_DEPLOYMENT_STATE_'+x;
  const vehicle=foot?null:{state:{name:'Test Ship',class_name:'TEST_Ship',manufacturer:'Made-up data',type:'VEHICLE_TYPE_SPACESHIP',lights_enabled:landed||lift,

@@ -89,6 +89,15 @@ test('shield faces stand in a square, in the chosen order', () => {
   expect(validShieldOrder(['front', 'front', 'left', 'right'])).toBe(FACE_ORDER);
 });
 
+test('shields are grey in NAV mode, where the game drains them, and red when low in SCM mode', () => {
+  const f = scene(3); f.vehicle.state.shields.faces = [0, 0, 0, 0];
+  for (const page of ['ship', 'combat']) {
+    f.vehicle.state.master_mode.mode = SCM; expect(pageHtml(page, f)).toMatch(/SHIELDS<\/div><div class="v x">0%/);
+    f.vehicle.state.master_mode.mode = NAV; expect(pageHtml(page, f)).toMatch(/SHIELDS<\/div><div class="v m">0%/);
+  }
+  expect(pageHtml('combat', f)).toContain('f fr m"');
+});
+
 test('values for FoxVox leave the balance out and mark unknown fuel', () => {
   const list = values(scene(4), log(95, Date.now()));
   expect(list).not.toContain('123456');
