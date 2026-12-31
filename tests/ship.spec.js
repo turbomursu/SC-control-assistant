@@ -107,6 +107,14 @@ test('Combat shows staggered fire and gimbals; Systems shows every power state a
   expect(pageHtml('combat', f)).not.toContain('GIMBALS');
 });
 
+test('the ship data service is found on ports that fetch refuses, such as the standard 4190', async ({}, info) => {
+  const port = 10080; // refused by fetch like 4190, which a running app may be using
+  await expect(fetch(`http://127.0.0.1:${port}/health`)).rejects.toThrow();
+  expect(await serviceRunning(port)).toBe(false);
+  const service = startShipService({ target: () => { throw new Error('no game'); }, dataDir: info.outputPath('data'), port });
+  try { await expect.poll(() => serviceRunning(port)).toBe(true); } finally { service.stop(); }
+});
+
 test('values for FoxVox leave the balance out and mark unknown fuel', () => {
   const list = values(scene(4), log(95, Date.now()));
   expect(list).not.toContain('123456');

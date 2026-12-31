@@ -20,8 +20,16 @@ const OFF = { ok: false, text: 'Connecting to the game' };
 const unescapeXml = s => s.replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
 
 /** Is our ship data service (this program or another part of the app) answering on the port? */
-export async function serviceRunning(port = SHIP_PORT) {
-  try { return (await (await fetch(`http://127.0.0.1:${port}/health`, { signal: AbortSignal.timeout(2000) })).json()).app === 'sc-ship-data'; } catch { return false; }
+export function serviceRunning(port = SHIP_PORT) {
+  // Not fetch(): it refuses port 4190 ("bad port").
+  return new Promise(resolve => {
+    const req = http.get({ host: '127.0.0.1', port, path: '/health', timeout: 2000 }, res => {
+      let text = '';
+      res.setEncoding('utf8'); res.on('data', d => { text += d; }); res.on('error', () => resolve(false));
+      res.on('end', () => { try { resolve(JSON.parse(text).app === 'sc-ship-data'); } catch { resolve(false); } });
+    });
+    req.on('timeout', () => req.destroy()); req.on('error', () => resolve(false));
+  });
 }
 
 /**
