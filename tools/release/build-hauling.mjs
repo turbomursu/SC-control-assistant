@@ -28,7 +28,7 @@ const step = text => console.log('·', text);
 const FILES = [
   ...['app.mjs', 'app.html', 'hauling.mjs', 'plan.mjs', 'route.mjs', 'packing.mjs', 'page.mjs', 'missions.mjs', 'wiki.mjs', 'scan.mjs', 'buttons.mjs', 'fixes.mjs', 'ocr.ps1']
     .map(f => `tools/hauling/${f}`),
-  'tools/game-paths.mjs', 'tools/mfd-charts/model.mjs', 'public/actionmaps.js', 'public/devices.js',
+  'tools/game-paths.mjs', 'tools/ship/views.mjs', 'tools/mfd-charts/model.mjs', 'public/actionmaps.js', 'public/devices.js',
   ...fs.readdirSync(path.join(ROOT, 'public', 'devices')).filter(f => f.endsWith('.json')).map(f => `public/devices/${f}`),
 ];
 

@@ -6,7 +6,7 @@
 //   data/hauling/scans.json      mobiGlas scans, by mission id
 //   data/hauling/plan.json       the current plan, for the window
 //   data/hauling/contracts.json  contract texts recovered from logbackups
-//   <out>/view.json              what each MFD shows: { "mfd-l": { page: chart|stops|cargo|contracts, stop, layer, row, back }, ... }
+//   <out>/view.json              what each MFD shows: { "mfd-l": { page: chart|stops|cargo|contracts|a ship page (tools/ship/views.mjs), stop, layer, row, back }, ... }
 //   <out>/settings.json          haulingButtons: { "mfd-l": { next: "button1", ... } } (written by the window)
 //   <out>/assign.json            { dev, action } from the window → the watcher adds { button } on the next press
 //   <out>/scan.flag              written by the window's Scan now button: read the screen once
@@ -19,24 +19,19 @@ import { buildHaulPlan } from './plan.mjs';
 import { buildHaulingPage, contractList, ACTIONS } from './page.mjs';
 import { parseScan, attachScan } from './scan.mjs';
 import { startButtons } from './buttons.mjs';
+import { toggleViews, pageAction, pageLabels, isPageAction, isHauling } from '../ship/views.mjs';
+
+export { toggleViews };
 
 /** @type {Record<string, { file: string, title: string }>} */
 export const DEVS = { 'mfd-l': { file: 'hauling-l', title: 'MFD LEFT' }, 'mfd-r': { file: 'hauling-r', title: 'MFD RIGHT' } };
 const readJson = (file, fallback) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return fallback; } };
 const writeJson = (file, value) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file + '.tmp', JSON.stringify(value, null, 1)); fs.renameSync(file + '.tmp', file); };
-// Show / hide hauling: the pressed MFD decides. Hauling on shows each MFD's own last page (stops or cargo); off shows the charts.
-export function toggleViews(views, dev) {
-  const show = (views[dev]?.page || 'chart') === 'chart';
-  return Object.fromEntries(Object.entries(views).map(([d, v]) => {
-    const on = (v.page || 'chart') !== 'chart';
-    if (show) return [d, on ? v : { ...v, page: v.last || 'stops' }];
-    return [d, on ? { ...v, page: 'chart', last: v.page } : v];
-  }));
-}
 const stamp = p => { try { const s = fs.statSync(p); return `${s.mtimeMs}:${s.size}`; } catch { return 'missing'; } };
 
+// onView: called after an MFD button changed what the MFDs show.
 // devs: the MFD pages to render (default both MFDs; {} for the desktop planner, which draws its own window).
-export function createHauling({ app, out, render, log = (_text) => {}, buttons = true, devs = DEVS, data = path.join(app, 'data', 'hauling') }) {
+export function createHauling({ app, out, render, log = (_text) => {}, buttons = true, devs = DEVS, data = path.join(app, 'data', 'hauling'), onView = () => {} }) {
   const DATA = data;
   const F = {
     overrides: path.join(DATA, 'overrides.json'), ships: path.join(DATA, 'ship-settings.json'), scans: path.join(DATA, 'scans.json'), plan: path.join(DATA, 'plan.json'),
@@ -60,6 +55,8 @@ export function createHauling({ app, out, render, log = (_text) => {}, buttons =
     for (const [slug, s] of Object.entries(ships)) { if (s?.access) access[slug] = s.access; if (s && 'offGrid' in s) offGrid[slug] = s.offGrid; }
     return { ...o, access, offGrid };
   };
+  const allViews = () => Object.fromEntries(Object.keys(devs).map(d => [d, viewOf(d)]));
+  const setViews = next => { view = { ...view, ...next }; writeJson(F.view, view); };
   const buttonsOf = dev => readJson(F.settings, {}).haulingButtons?.[dev] || {};
   const say = text => { message = text; messageAt = Date.now(); log(text); };
 
@@ -77,7 +74,8 @@ export function createHauling({ app, out, render, log = (_text) => {}, buttons =
     if (!plan || !ctx) return false;
     if (rendering[dev]) { again[dev] = true; return false; }
     const v = viewOf(dev), assigned = buttonsOf(dev);
-    const labels = {};
+    if (!isHauling(v.page)) v.page = isHauling(v.last) ? v.last : 'stops'; // ready for when hauling is shown again
+    const labels = pageLabels(assigned);
     for (const [action, token] of Object.entries(assigned)) {
       if (!token) continue;
       if (action === 'page') labels[token] = (v.page === 'contracts' ? v.back : v.page) === 'cargo' ? 'STOPS' : 'CARGO';
@@ -130,12 +128,12 @@ export function createHauling({ app, out, render, log = (_text) => {}, buttons =
     const v = viewOf(dev), stops = plan?.stops.length || 0;
     const maxLayer = Math.max(1, ...(plan?.ship?.grids || []).map(g => g.h)) - 1;
     if (action === 'toggle') { // both MFDs switch together, following the one pressed
-      const next = toggleViews(Object.fromEntries(Object.keys(devs).map(d => [d, viewOf(d)])), dev);
-      for (const d of Object.keys(devs)) setView(d, next[d]);
+      setViews(toggleViews(allViews(), dev)); onView();
       for (const d of Object.keys(devs)) if (d !== dev) renderDev(d).catch(e => log(e.message));
     }
     else if (action === 'scan') { scan(dev).then(() => update(null)).catch(() => {}); return; }
-    else if (v.page === 'chart') return; // navigation works only while the hauling page is shown
+    else if (isPageAction(action)) { setViews(pageAction(allViews(), dev, action)); onView(); return; }
+    else if (!isHauling(v.page)) return; // navigation works only while the hauling page is shown
     else if (action === 'contracts') setView(dev, v.page === 'contracts' ? { page: v.back === 'cargo' ? 'cargo' : 'stops' } : { page: 'contracts', back: v.page, row: 0 });
     else if (v.page === 'contracts') { // Prev / Next scroll the contracts; Stops/Cargo goes back; the rest does nothing here
       const n = plan ? contractList(plan).length : 0;
@@ -192,6 +190,6 @@ export function createHauling({ app, out, render, log = (_text) => {}, buttons =
     onDevices: list => { connected = list; buttonError = ''; },
     onError: e => { buttonError = e; log('MFD buttons: ' + e); },
   });
-  return { update, press, scan, stop: () => reader?.stop(), get plan() { return plan; }, get wiki() { return wiki; },
+  return { update, press, scan, views: { get: () => { view = readJson(F.view, view); return allViews(); }, set: setViews }, stop: () => reader?.stop(), get plan() { return plan; }, get wiki() { return wiki; },
     get message() { return message ? { text: message, at: new Date(messageAt).toISOString() } : null; }, get scanning() { return scanning; } };
 }

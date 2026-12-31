@@ -307,7 +307,7 @@ test('button chart labels the hauling buttons next to game bindings', async () =
   const bound = { js5_button1: [{ action: 'v_starmap', colour: '#88f', tags: [] }] };
   const html = buildPage({ title: 'MFD', slot: 'js5', bound, markers, extra: { button1: 'HAULING', button3: 'SCAN' } });
   expect(html).toMatch(/<i>APP<\/i><b style="background:#ffa94d"><\/b>HAULING/);
-  expect(html).toMatch(/<i>APP<\/i><b style="background:#ffa94d"><\/b>SCAN/);
+  expect(html).toMatch(/<span class="w"><b style="background:#ffa94d"><\/b>SCAN/); // no game binding there: the orange dot is enough
   expect(html).toContain('STARMAP'); // the game binding on the same button stays
   expect(bound.js5_button1).toHaveLength(1); // the caller's bindings are not changed
 });

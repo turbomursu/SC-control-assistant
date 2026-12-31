@@ -173,14 +173,14 @@ body{position:relative;font-family:"Bahnschrift","Segoe UI",Arial,sans-serif;col
 }
 
 // One square page for one MFD. slot === null means the game has not reported this MFD.
-// extra: { buttonN: text } labels for this app's own MFD buttons (hauling), drawn in orange with an APP tag next to any game binding.
+// extra: { buttonN: text } labels for this app's own MFD buttons (hauling), drawn with an orange dot, and an APP tag when the game uses the button too.
 export function buildPage({ title, slot, bound, markers, size = 768, note = '', spacing = DEFAULT_SPACING, extra = {} }) {
   const S = size, pad = Math.round(S / 90) + 'px';
   const head = `<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>${css(S)}</style></head><body>`;
   if (!slot) return `${head}<div class="mid"><h1>${esc(title)}</h1><div class="warn">Not reported by the game log.</div>${note ? `<div>${esc(note)}</div>` : ''}</div></body></html>`;
   if (Object.keys(extra).length) {
     bound = { ...bound };
-    for (const [t, text] of Object.entries(extra)) bound[`${slot}_${t}`] = [...(bound[`${slot}_${t}`] || []), { action: '', label: text, colour: '#ffa94d', tags: ['app'] }];
+    for (const [t, text] of Object.entries(extra)) bound[`${slot}_${t}`] = [...(bound[`${slot}_${t}`] || []), { action: '', label: text, colour: '#ffa94d', tags: bound[`${slot}_${t}`] ? ['app'] : [] }];
   }
   // Right-side labels end with the colour dot (next to the bezel button); others start with it.
   const lines = (token, right = false) => (bound[`${slot}_${token}`] || []).map(x => {

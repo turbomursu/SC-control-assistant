@@ -6,7 +6,8 @@
 // Without --sc-root the active game folder from the app's Game folders page (data/game-settings.json) is used and followed.
 // Also renders icp.png, joystick.png and throttle.png for the MFD charts window.
 // Also renders hauling-l.png and hauling-r.png, the hauling planner (tools/hauling), and in --watch mode reads the MFD
-// buttons assigned to it (read-only HID reader). --no-hauling turns the planner off.
+// buttons assigned to it (read-only HID reader). --no-hauling turns the planner, the buttons and the ship pages off.
+// The ship pages (tools/ship) are drawn live to live-l.png and live-r.png in --watch mode; --ship-test shows made-up data.
 // Reads only: actionmaps.xml, Game.log (and its logbackups), data/viewer-preferences.json. Never writes to the game folder.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -18,7 +19,7 @@ import { MFDS, PICTURE_CHARTS, ICP, parseSlots, parseProfileSlots, mergeSlots, p
 import { initialAnchors } from '../../public/devices.js';
 import { loadGameSettings, activeInstall, gamePaths } from '../game-paths.mjs';
 import { createHauling } from '../hauling/hauling.mjs';
-import { CHART_ACTIONS } from '../hauling/page.mjs';
+import { shipLabels, createShipPages } from '../ship/mfd-live.mjs';
 
 const APP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const arg = (name, def) => { const i = process.argv.indexOf('--' + name); return i > 0 && process.argv[i + 1] ? process.argv[i + 1] : def; };
@@ -36,12 +37,12 @@ function gameTarget() {
 const PREFS = path.join(APP, 'data', 'viewer-preferences.json');
 const REFRESH = path.join(OUT, 'refresh.flag');
 const SETTINGS = path.join(OUT, 'settings.json'); // { "osbSpacing": 0.15 } written by the MFD charts window
-// Hauling buttons that act while the button chart is shown (Show / hide hauling, Scan), as chart labels.
+// App buttons that act while the button chart is shown (Show / hide hauling, Scan, ship pages), as chart labels.
 const haulingChartLabels = dev => {
   if (process.argv.includes('--no-hauling')) return {};
   let assigned = {};
   try { assigned = JSON.parse(fs.readFileSync(SETTINGS, 'utf8')).haulingButtons?.[dev] || {}; } catch { /* no settings yet */ }
-  return Object.fromEntries(Object.entries(CHART_ACTIONS).filter(([a]) => assigned[a]).map(([a, text]) => [assigned[a], text]));
+  return shipLabels(assigned);
 };
 const readSpacing = () => { try { return clampSpacing(JSON.parse(fs.readFileSync(SETTINGS, 'utf8')).osbSpacing); } catch { return DEFAULT_SPACING; } };
 const ICP_IMAGE_SRC = ICP && 'data:image/png;base64,' + fs.readFileSync(path.join(APP, ICP.image)).toString('base64');
@@ -106,7 +107,7 @@ async function renderAsync(html, png, w = SIZE, h = SIZE) {
 }
 const HAULING_DATA = path.join(APP, 'data', 'hauling');
 const haulingStamps = () => ['overrides.json', 'ship-settings.json', 'scans.json'].map(f => stamp(path.join(HAULING_DATA, f))).concat(stamp(path.join(OUT, 'view.json')), stamp(path.join(OUT, 'scan.flag'))).join('|');
-let hauling = null;
+let hauling = null, ship = null;
 
 let lastSig = null, lastSlots = null;
 const lastHtml = {};
@@ -174,6 +175,7 @@ async function update(force = false) {
     try { status.hauling = await hauling.update({ gameLog: GAME_LOG, logText, markers, spacing, size: SIZE }, force); }
     catch (e) { status.hauling = { error: e.message }; status.messages.push('Hauling planner: ' + e.message); }
   }
+  if (ship) { ship.sync({ markers, spacing }); status.ship = ship.status(); }
   status.boundButtons = Object.fromEntries(MFDS.map(m => {
     const slot = status.mfds[m.dev]?.slot;
     return [m.dev, slot ? [...new Set(Object.keys(bound).filter(k => k.startsWith(slot + '_button')).map(k => k.slice(slot.length + 1)))] : []];
@@ -185,8 +187,12 @@ async function update(force = false) {
 }
 
 fs.mkdirSync(OUT, { recursive: true });
-if (!process.argv.includes('--no-hauling')) hauling = createHauling({ app: APP, out: OUT, render: renderAsync, buttons: process.argv.includes('--watch'),
+if (!process.argv.includes('--no-hauling')) hauling = createHauling({ app: APP, out: OUT, render: renderAsync, buttons: process.argv.includes('--watch'), onView: () => ship?.sync(),
   log: text => console.log(new Date().toLocaleTimeString(), text) });
+const readSettings = () => { try { return JSON.parse(fs.readFileSync(SETTINGS, 'utf8')); } catch { return {}; } };
+if (hauling && process.argv.includes('--watch')) ship = createShipPages({ out: OUT, dataDir: path.join(APP, 'data'), edge: EDGE, views: hauling.views, settings: readSettings, size: SIZE,
+  target: () => { const { profile, gameLog } = gameTarget(); return { root: path.dirname(gameLog), attributes: path.join(path.dirname(profile), 'attributes.xml') }; },
+  query: process.argv.includes('--ship-test') ? '?test' : '', log: text => console.log(new Date().toLocaleTimeString(), text) });
 const summary = s => s && `${s.gameRunning ? 'game running' : 'game not running'}; ` +
   Object.entries(s.mfds).map(([d, v]) => `${d}=${v.slot || 'not reported'} (${v.bindings} bindings${v.rendered ? ', rendered' : ''})`).join(', ') +
   (s.hauling && !s.hauling.error ? `; hauling ${s.hauling.contracts} contracts, ${s.hauling.stops} stops${Object.values(s.hauling.rendered).some(Boolean) ? ', rendered' : ''}` : '') +
@@ -201,7 +207,7 @@ if (!process.argv.includes('--watch')) {
   console.log(`Watching ${first.name}: ${first.profile} and ${first.gameLog}${SC_ROOT ? '' : ' (follows the active game folder)'}; images in ${OUT}`);
   let lastSummary = '';
   for (;;) {
-    if (PARENT) { try { process.kill(PARENT, 0); } catch { process.exit(0); } }
+    if (PARENT) { try { process.kill(PARENT, 0); } catch { await ship?.stop(); process.exit(0); } }
     let force = false;
     if (fs.existsSync(REFRESH)) { fs.rmSync(REFRESH, { force: true }); force = true; }
     try {

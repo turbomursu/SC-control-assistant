@@ -169,6 +169,29 @@ changed), the last one saved is used, so marking it again replaces the old one.
 Closing the window only minimizes it. The tray icon has the same commands;
 double-click the icon to bring the window back. Press Esc on a chart to quit.
 
+### Ship pages (live ship data)
+
+Besides the button chart and the hauling planner, each MFD can show live pages from Star Citizen's own Game Telemetry
+(turn it on in the game options): **Ship**, **Navigation**, **Combat**, **Systems**, **Pilot**, **Mission** and **Game and
+server**. The data is only read; the app never sends anything to the game.
+
+- The **Ship pages** tab of the MFD charts window assigns an MFD button to each page: click a box, then press the button.
+  **Use suggested buttons** fills the top row and leaves out buttons that are taken. There are also *Next page* and
+  *Previous page*. A page button changes its own MFD; *Button chart* and *Show / hide hauling* change both.
+- When the ship changes to NAV mode the MFD shows Navigation, and in SCM mode Combat. Choose MFD-L (default), MFD-R, both
+  or neither. An MFD that shows hauling keeps it.
+- Out of the ship, an MFD on Ship, Navigation, Combat or Systems shows Pilot, and goes back to its page in the next ship.
+- Combat draws the shield faces as a square around the hull, in the middle of the page. The game sends them as numbers without names, so which
+  number is front, rear, left or right is a setting on the same tab (1 front, 2 rear, 3 left, 4 right until you change it).
+- A dash means that the game did not send a value. In a turret it sends 0 for fuel and countermeasures; those show a dash.
+- The Pilot page shows the aUEC balance.
+
+The full ship page is a web page: **Ship page** on the main page, or **http://127.0.0.1:4190** while the editor or the MFD
+charts are open. `http://127.0.0.1:4190/test` shows it with made-up data, and
+`http://127.0.0.1:4190/mfd?page=combat&test=3` one MFD page. `/values` is a plain list for voice programs such as FoxVox; it
+leaves out the balance. `SC_SHIP_PORT` changes the port (`off` turns the ship data off). The code is in `tools\ship`; the
+telemetry's layout is read from the game's `StarCitizen.exe` and kept in `data\ship\schema.json` until the game is updated.
+
 The tray program does four things:
 
 - Finds the portrait screens. It treats the left one as MFD-L and the right one

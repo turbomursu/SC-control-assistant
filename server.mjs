@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { randomUUID, createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { loadGameSettings, defaultSettings, validGameSettings, activeInstall, gamePaths, describeInstall, detectInstalls, readBuild, samePath, settingsFile } from './tools/game-paths.mjs';
+import { startShipService, SHIP_PORT } from './tools/ship/service.mjs';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const publicDir = path.join(root, 'public');
@@ -414,6 +415,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method !== 'GET') return send(res, 405, { error: 'Method not allowed.' });
     // The bindings editor moved out of the reference pages; keep old links and bookmarks working.
     if (url.pathname === '/legacy/editor.html') { res.writeHead(301, { Location: `/editor.html${url.search}` }); return res.end(); }
+    if (url.pathname === '/ship') { res.writeHead(302, { Location: `http://127.0.0.1:${SHIP_PORT || 4190}/${url.searchParams.has('test') ? 'test' : ''}` }); return res.end(); }
     const relative = decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname);
     const file = path.resolve(publicDir, `.${relative}`);
     if (!file.startsWith(publicDir + path.sep)) return send(res, 403, { error: 'Outside public directory.' });
@@ -443,6 +445,8 @@ function openBrowser() {
   const child = spawn('rundll32.exe', ['url.dll,FileProtocolHandler', origin], { stdio: 'ignore' });
   child.on('error', error => console.error(`Open ${origin} in your browser (${error.message}).`));
 }
+// The live ship page (its own port, which FoxVox reads too). The MFD charts watcher starts the same service.
+startShipService({ dataDir, target: () => { const paths = gamePaths(install()); return { root: paths.root, attributes: path.join(path.dirname(paths.actionmaps), 'attributes.xml') }; } });
 server.listen(port, '127.0.0.1', () => {
   console.log(`Star Citizen Control Assistant: ${origin}\nGame folder: ${install().name} (${install().root})\nExports: ${exportDir}\nKeep this window open. Ctrl+C stops the server. Game files are read-only.`);
   if (process.argv.includes('--open')) openBrowser();

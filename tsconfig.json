@@ -34,6 +34,11 @@
     "tools/hauling/buttons.mjs",
     "tools/hauling/hauling.mjs",
     "tools/hauling/fixes.mjs",
-    "tools/hauling/app.mjs"
+    "tools/hauling/app.mjs",
+    "tools/ship/views.mjs",
+    "tools/ship/service.mjs",
+    "tools/ship/live-render.mjs",
+    "tools/ship/mfd-live.mjs",
+    "tools/ship/web/mfd.js"
   ]
 }

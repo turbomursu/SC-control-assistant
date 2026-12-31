@@ -42,7 +42,8 @@ body{position:relative;font-family:"Bahnschrift","Segoe UI",Arial,sans-serif;col
 }
 
 // Bezel labels for the assigned buttons: { token: text }. Edge spots come from the viewer markers; rockers in corners.
-function bezel(S, labels, markers, spacing) {
+// current: the token of the page shown now, drawn highlighted.
+export function bezel(S, labels, markers, spacing = DEFAULT_SPACING, current = null) {
   const { bySpot, pos } = layoutButtons('js0', {}, markers, spacing);
   const spotOf = Object.fromEntries(Object.entries(bySpot).map(([spot, t]) => [t, spot]));
   let h = '';
@@ -50,11 +51,11 @@ function bezel(S, labels, markers, spacing) {
   for (const [token, text] of Object.entries(labels)) {
     const p = pos[token];
     if (p) {
-      const cls = { Top: 'top', Bottom: 'bot', Left: 'lft', Right: 'rgt' }[p.edge];
+      const cls = { Top: 'top', Bottom: 'bot', Left: 'lft', Right: 'rgt' }[p.edge], on = token === current ? ' on' : '';
       const prop = cls === 'top' || cls === 'bot' ? 'left' : 'top';
       // Side labels have little room beside the page: long ones are drawn smaller.
       const small = (cls === 'lft' || cls === 'rgt') && text.length > 7 ? `;font-size:${Math.round(S / 64)}px` : '';
-      h += `<div class="bz ${cls}" style="${prop}:${(p.f * 100).toFixed(2)}%${small}">${esc(text)}</div>`;
+      h += `<div class="bz ${cls}${on}" style="${prop}:${(p.f * 100).toFixed(2)}%${small}">${esc(text)}</div>`;
       continue;
     }
     const spot = spotOf[token] || '';
@@ -64,7 +65,7 @@ function bezel(S, labels, markers, spacing) {
       // The rocker's up end is the upper label: further from the edge in the bottom corners, nearer in the top ones.
       const inner = v === 'top' ? corner[2] === 'down' : corner[2] === 'up';
       const off = Math.round(S / 90) + (inner ? Math.round(S / 34) : 0);
-      h += `<div class="bz" style="${v}:${off}px;${hz}:${Math.round(S / 90)}px;font-size:${Math.round(S / 54)}px">${/[▲▼]/.test(text) ? '' : corner[2] === 'up' ? '▲ ' : '▼ '}${esc(text)}</div>`;
+      h += `<div class="bz${token === current ? ' on' : ''}" style="${v}:${off}px;${hz}:${Math.round(S / 90)}px;font-size:${Math.round(S / 54)}px">${/[▲▼]/.test(text) ? '' : corner[2] === 'up' ? '▲ ' : '▼ '}${esc(text)}</div>`;
       continue;
     }
     loose.push(`${token.replace('button', 'b')}: ${text}`);

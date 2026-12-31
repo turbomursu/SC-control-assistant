@@ -408,7 +408,7 @@ function Read-Overrides {
 }
 function Format-Km($km) { if ($null -eq $km) { 'jump' } elseif ($km -ge 1e6) { '{0:0.#} Gm' -f ($km / 1e6) } elseif ($km -ge 1000) { '{0:0.#} Mm' -f ($km / 1000) } else { '{0:0} km' -f $km } }
 
-# What each MFD shows: the button chart or the hauling planner (view.json, shared with the MFD buttons).
+# What each MFD shows: the button chart, a ship page or the hauling planner (view.json, shared with the MFD buttons).
 $script:viewCache = @{ Stamp = -1; View = $null }
 function Get-ViewData {
   $st = if (Test-Path $viewFile) { (Get-Item $viewFile).LastWriteTimeUtc.Ticks } else { 0 }
@@ -418,12 +418,16 @@ function Get-ViewData {
 # Every planner page (stops, cargo, contracts) shows hauling-l/r.png; only 'chart' shows the button chart.
 $haulPages = 'stops', 'cargo', 'contracts'
 function Test-ShowsHauling($r) { $v = Get-ViewData; $d = if ($v) { $v[$devOf[$r]] } else { $null }; [bool]($d -and $d['page'] -in $haulPages) }
-function Get-RolePng($r) { if (Test-ShowsHauling $r) { Join-Path $out "hauling-$($r.ToLower()).png" } else { $roles[$r].Png } }
-function Set-Shows($r, [bool]$hauling) {
+# Ship pages (tools/ship/views.mjs); the watcher draws the one shown to live-l/r.png.
+$shipPages = [ordered]@{ ship = 'Ship'; nav = 'Navigation'; combat = 'Combat'; systems = 'Systems'; pilot = 'Pilot'; mission = 'Mission'; server = 'Game and server' }
+function Get-ShownPage($r) { $v = Get-ViewData; $d = if ($v) { $v[$devOf[$r]] } else { $null }; if (Test-ShowsHauling $r) { 'hauling' } elseif ($d -and $shipPages.Contains([string]$d['page'])) { [string]$d['page'] } else { 'chart' } }
+function Get-RolePng($r) { if ($shipPages.Contains((Get-ShownPage $r))) { $live = Join-Path $out "live-$($r.ToLower()).png"; if (Test-Path $live) { return $live } }; if (Test-ShowsHauling $r) { Join-Path $out "hauling-$($r.ToLower()).png" } else { $roles[$r].Png } }
+function Set-Shows($r, $page) {
   $v = Read-Json $viewFile; if (-not $v) { $v = [ordered]@{} }
   $d = $v[$devOf[$r]]; if (-not $d) { $d = [ordered]@{ page = 'chart'; stop = 0; layer = 0; last = 'stops' } }
-  if ($hauling -and $d['page'] -eq 'chart') { $d['page'] = $(if ($d['last'] -in $haulPages) { $d['last'] } else { 'stops' }) }
-  elseif (-not $hauling -and $d['page'] -ne 'chart') { $d['last'] = $d['page']; $d['page'] = 'chart' }
+  $was = $d['page']
+  if ($page -eq 'hauling') { if ($was -notin $haulPages) { $d['page'] = $(if ($d['last'] -in $haulPages) { $d['last'] } else { 'stops' }) } }
+  else { if ($was -in $haulPages) { $d['last'] = $was }; $d['page'] = $page }
   $v[$devOf[$r]] = $d; Write-Json $viewFile $v
 }
 
@@ -442,12 +446,14 @@ $accessButton.Text = 'Cargo access / off grid...'; $accessButton.SetBounds(346, 
 $picTip.SetToolTip($accessButton, 'Which sides of each cargo grid are open: doors at the front, rear or sides, or an external grid')
 $haulTop.Controls.Add($accessButton)
 $haulSummary = New-Label '' 536 8 422; $haulSummary.Anchor = 'Top, Left, Right'; $haulTop.Controls.Add($haulSummary)
+$showKeys = @('chart', 'hauling') + @($shipPages.Keys)
+$showNames = @('Button chart', 'Hauling planner') + @($shipPages.Values | ForEach-Object { "$_ page" })
 $script:showCombos = @{}; $x = 6
 foreach ($r in 'L', 'R') {
   $haulTop.Controls.Add((New-Label "$($roles[$r].Name) shows:" $x 40 96))
   $c = New-Object System.Windows.Forms.ComboBox
-  $c.SetBounds($x + 98, 41, 170, 24); $c.Font = $uiFont; $c.DropDownStyle = 'DropDownList'; $c.Tag = $r; [void]$c.Items.AddRange(@('Button chart', 'Hauling planner'))
-  $c.Add_SelectedIndexChanged({ param($sender) if (-not $script:fillingHaul) { Set-Shows $sender.Tag ($sender.SelectedIndex -eq 1); $script:viewCache.Stamp = -1 } })
+  $c.SetBounds($x + 98, 41, 170, 24); $c.Font = $uiFont; $c.DropDownStyle = 'DropDownList'; $c.Tag = $r; [void]$c.Items.AddRange($showNames)
+  $c.Add_SelectedIndexChanged({ param($sender) if (-not $script:fillingHaul) { Set-Shows $sender.Tag $showKeys[$sender.SelectedIndex]; $script:viewCache.Stamp = -1 } })
   $script:showCombos[$r] = $c; $haulTop.Controls.Add($c); $x += 290
 }
 $haulTop.Controls.Add((New-Label 'An MFD button assigned to "Show / hide hauling" switches it too.' 586 40 380))
@@ -719,19 +725,23 @@ function Show-AccessDialog {
 }
 
 # MFD buttons: click an action, then press the MFD button to use for it (the watcher catches the press).
-$script:assignButtons = @{}; $script:assigning = $null
+$script:assignButtons = @{}; $script:toggleCopies = @{}; $script:assigning = $null
 $y = 10
 $buttonsPage.Controls.Add((New-Label 'Action' 10 $y 190)); $buttonsPage.Controls.Add((New-Label 'MFD-L' 210 $y 200)); $buttonsPage.Controls.Add((New-Label 'MFD-R' 480 $y 200)); $y += 28
-foreach ($a in $haulActions.Keys) {
-  $buttonsPage.Controls.Add((New-Label $haulActions[$a] 10 $y 190)); $x = 210
+# One row of an assignment table: an MFD-L and an MFD-R button for the action.
+function Add-AssignRow($page, $a, $text, $y) {
+  $page.Controls.Add((New-Label $text 10 $y 190)); $x = 210
   foreach ($r in 'L', 'R') {
     $b = New-Object System.Windows.Forms.Button; $b.SetBounds($x, $y, 220, 28); $b.Font = $uiFont; $b.Tag = @{ Dev = $devOf[$r]; Action = $a }
     $b.Add_Click({ param($sender) Start-Assign $sender.Tag.Dev $sender.Tag.Action })
     $clear = New-Object System.Windows.Forms.Button; $clear.SetBounds($x + 224, $y, 28, 28); $clear.Text = 'x'; $clear.Font = $uiFont; $clear.Tag = $b.Tag
     $clear.Add_Click({ param($sender) Set-HaulButton $sender.Tag.Dev $sender.Tag.Action $null })
     $picTip.SetToolTip($clear, 'Remove this button')
-    $buttonsPage.Controls.Add($b); $buttonsPage.Controls.Add($clear); $script:assignButtons["$($devOf[$r])|$a"] = $b; $x += 270
+    $page.Controls.Add($b); $page.Controls.Add($clear); $script:assignButtons["$($devOf[$r])|$a"] = $b; $x += 270
   }
+}
+foreach ($a in $haulActions.Keys) {
+  Add-AssignRow $buttonsPage $a $haulActions[$a] $y; $x = 750
   if ($a -eq 'scan') {
     # Reads the screen from here too: counts down so you can switch to the game with the contract open in the mobiGlas.
     $scanNow = New-Object System.Windows.Forms.Button; $scanNow.Text = 'Scan now (in 3 s)'; $scanNow.SetBounds($x + 10, $y, 150, 28); $scanNow.Font = $uiFont
@@ -772,8 +782,9 @@ function Set-HaulButton($dev, $action, $token) {
 }
 function Update-AssignButtons {
   $h = Get-HaulButtons; $s = Read-Status
-  foreach ($k in $script:assignButtons.Keys) {
-    $b = $script:assignButtons[$k]; $dev = $b.Tag.Dev; $t = $h[$dev][$b.Tag.Action]
+  $boxes = @(foreach ($k in $script:assignButtons.Keys) { , @($k, $script:assignButtons[$k]) }) + @(foreach ($k in $script:toggleCopies.Keys) { , @($k, $script:toggleCopies[$k]) })
+  foreach ($box in $boxes) {
+    $k = $box[0]; $b = $box[1]; $dev = $b.Tag.Dev; $t = $h[$dev][$b.Tag.Action]
     if ($script:assigning -and $script:assigning.Key -eq $k) { $b.Text = 'Press an MFD button... (click to cancel)'; $b.BackColor = [System.Drawing.Color]::FromArgb(255, 236, 160); continue }
     $spot = if ($t -and $s -and $s.buttonSpots -and $s.buttonSpots.$dev) { $s.buttonSpots.$dev.$t } else { $null }
     $bound = $t -and $s -and $s.boundButtons -and (@($s.boundButtons.$dev) -contains $t)
@@ -801,6 +812,80 @@ function Test-Assign {
 }
 Remove-Item $assignFile -ErrorAction SilentlyContinue
 
+# Ship pages: the MFD button of each page, and how the pages behave.
+$shipTab = New-Object System.Windows.Forms.TabPage('Ship pages'); $shipTab.AutoScroll = $true
+$deviceTabs.TabPages.Insert(1, $shipTab)
+$y = 10
+$shipTab.Controls.Add((New-Label 'Page' 10 $y 190)); $shipTab.Controls.Add((New-Label 'MFD-L' 210 $y 200)); $shipTab.Controls.Add((New-Label 'MFD-R' 480 $y 200)); $y += 28
+$shipActions = [ordered]@{ 'show:chart' = 'Button chart (both MFDs)'; toggle = 'Show / hide hauling (both)' }
+foreach ($k in $shipPages.Keys) { $shipActions["show:$k"] = $shipPages[$k] }
+$shipActions['pageNext'] = 'Next page'; $shipActions['pagePrev'] = 'Previous page'
+
+foreach ($a in $shipActions.Keys) {
+  if ($a -eq 'toggle') { $kept = @{}; foreach ($d in $devOf.Values) { $kept[$d] = $script:assignButtons["$d|toggle"] } }
+  Add-AssignRow $shipTab $a $shipActions[$a] $y; $y += 32
+  # Show / hide hauling is on the Hauling tab too: both buttons show the same assignment.
+  if ($a -eq 'toggle') { foreach ($d in $devOf.Values) { $script:toggleCopies["$d|toggle"] = $script:assignButtons["$d|toggle"]; $script:assignButtons["$d|toggle"] = $kept[$d] } }
+}
+$suggest = New-Object System.Windows.Forms.Button; $suggest.Text = 'Use suggested buttons'; $suggest.SetBounds(750, 38, 170, 28); $suggest.Font = $uiFont
+$suggest.Add_Click({ Set-SuggestedButtons }); $shipTab.Controls.Add($suggest)
+$picTip.SetToolTip($suggest, 'Puts pages on the top row of each MFD. Buttons already used here or bound in the game are left alone.')
+$suggestNote = New-Label '' 750 70 180; $suggestNote.Height = 90; $suggestNote.TextAlign = 'TopLeft'; $shipTab.Controls.Add($suggestNote)
+function Set-SuggestedButtons {
+  $s = Read-Status
+  if (-not $s -or -not $s.buttonSpots) { $suggestNote.Text = 'Waiting for the first update. Try again in a moment.'; return }
+  $want = @{ 'mfd-l' = [ordered]@{ 'Top 1' = 'show:chart'; 'Top 2' = 'show:ship'; 'Top 3' = 'show:nav'; 'Top 4' = 'show:combat'; 'Top 5' = 'show:systems' }
+    'mfd-r' = [ordered]@{ 'Top 1' = 'toggle'; 'Top 3' = 'show:pilot'; 'Top 4' = 'show:mission'; 'Top 5' = 'show:server' } }
+  $h = Get-HaulButtons; $set = 0; $skipped = 0
+  foreach ($dev in 'mfd-l', 'mfd-r') {
+    foreach ($spot in $want[$dev].Keys) {
+      $action = $want[$dev][$spot]; if ($h[$dev][$action]) { continue }
+      $token = $s.buttonSpots.$dev.PSObject.Properties | Where-Object Value -eq $spot | Select-Object -First 1 -ExpandProperty Name
+      if (-not $token -or @($s.boundButtons.$dev) -contains $token -or @($h[$dev].Values) -contains $token) { $skipped++; continue }
+      $h[$dev][$action] = $token; $set++
+    }
+  }
+  Save-Setting 'haulingButtons' $h; Update-AssignButtons
+  $suggestNote.Text = "$set buttons set." + $(if ($skipped) { " $skipped left out: that button is in use or not marked in the viewer." })
+}
+
+$y += 10
+function Add-Choice($text, $y, $names, $keys, $current, $onChange) {
+  $shipTab.Controls.Add((New-Label $text 10 $y 300))
+  $c = New-Object System.Windows.Forms.ComboBox; $c.SetBounds(316, $y, 220, 24); $c.Font = $uiFont; $c.DropDownStyle = 'DropDownList'
+  [void]$c.Items.AddRange($names); $c.SelectedIndex = [Math]::Max(0, [Array]::IndexOf($keys, $current))
+  $c.Tag = @{ Keys = $keys; Save = $onChange }
+  $c.Add_SelectedIndexChanged({ param($sender) & $sender.Tag.Save $sender.Tag.Keys[$sender.SelectedIndex] })
+  $shipTab.Controls.Add($c); $c
+}
+$saved = Read-Settings
+$modeKeys = @('mfd-l', 'mfd-r', 'both', 'off')
+$null = Add-Choice 'NAV / SCM mode changes the page on:' $y @('MFD-L', 'MFD-R', 'Both MFDs', 'Neither (off)') $modeKeys ([string]$saved.modePages) { param($k) Save-Setting 'modePages' $k }; $y += 32
+$startKeys = @('', 'chart') + @($shipPages.Keys); $startNames = @('What it showed last', 'Button chart') + @($shipPages.Values | ForEach-Object { "$_ page" })
+$null = Add-Choice 'MFD-L starts with:' $y $startNames $startKeys ([string]$saved.startPages.'mfd-l') { param($k) Save-StartPage 'mfd-l' $k }; $y += 32
+$null = Add-Choice 'MFD-R starts with:' $y $startNames $startKeys ([string]$saved.startPages.'mfd-r') { param($k) Save-StartPage 'mfd-r' $k }; $y += 32
+function Save-StartPage($dev, $key) { $h = ConvertTo-Hash (Read-Settings).startPages; if (-not $h) { $h = [ordered]@{} }; $h[$dev] = $key; Save-Setting 'startPages' $h }
+# The game sends the shield faces as numbers only. Each side of the square picks its face; two sides swap when they clash.
+$sides = 'front', 'rear', 'left', 'right'
+function Get-ShieldOrder { $o = @((Read-Settings).shieldOrder); if ($o.Count -eq 4 -and -not @($sides | Where-Object { $o -notcontains $_ }).Count) { $o } else { $sides } }
+$script:shieldCombos = @{}; $script:fillingShield = $false
+$shipTab.Controls.Add((New-Label 'Shield square, face number on each side:' 10 $y 300)); $x = 316
+foreach ($side in $sides) {
+  $shipTab.Controls.Add((New-Label ((Get-Culture).TextInfo.ToTitleCase($side)) $x $y 40))
+  $c = New-Object System.Windows.Forms.ComboBox; $c.SetBounds(($x + 42), $y, 44, 24); $c.Font = $uiFont; $c.DropDownStyle = 'DropDownList'; $c.Tag = $side
+  [void]$c.Items.AddRange(@('1', '2', '3', '4'))
+  $c.Add_SelectedIndexChanged({ param($sender)
+      if ($script:fillingShield) { return }
+      $o = [string[]]@(Get-ShieldOrder); $to = $sender.SelectedIndex; $from = [Array]::IndexOf($o, [string]$sender.Tag)
+      $o[$from] = $o[$to]; $o[$to] = [string]$sender.Tag; Save-Setting 'shieldOrder' $o; Show-ShieldOrder })
+  $script:shieldCombos[$side] = $c; $shipTab.Controls.Add($c); $x += 100
+}
+function Show-ShieldOrder { $o = @(Get-ShieldOrder); $script:fillingShield = $true; foreach ($s in $sides) { $script:shieldCombos[$s].SelectedIndex = [Array]::IndexOf($o, $s) }; $script:fillingShield = $false }
+Show-ShieldOrder; $y += 36
+$shipNote = New-Label 'Click a box, then press the MFD button you want. A button that is also bound in your game profile acts in the game too. NAV mode shows Navigation and SCM mode shows Combat, but not while the MFD shows hauling. Turn on Game Telemetry in the game options to get ship data.' 10 $y 900
+$shipNote.Height = 40; $shipNote.TextAlign = 'TopLeft'; $shipTab.Controls.Add($shipNote); $y += 44
+$shipState = New-Label '' 10 $y 900; $shipTab.Controls.Add($shipState)
+
 # Preview: both MFDs' hauling pages as the watcher rendered them.
 $previewGrid = New-Object System.Windows.Forms.TableLayoutPanel; $previewGrid.Dock = 'Fill'; $previewGrid.ColumnCount = 2; $previewGrid.RowCount = 1
 [void]$previewGrid.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle('Percent', 50))); [void]$previewGrid.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle('Percent', 50)))
@@ -815,10 +900,13 @@ function Update-HaulingUi {
   Update-ShipList; Update-Hauling
   if (-not (@($script:showCombos.Values) | Where-Object DroppedDown)) {
     $script:fillingHaul = $true
-    try { foreach ($r in 'L', 'R') { $i = $(if (Test-ShowsHauling $r) { 1 } else { 0 }); if ($script:showCombos[$r].SelectedIndex -ne $i) { $script:showCombos[$r].SelectedIndex = $i } } } finally { $script:fillingHaul = $false }
+    try { foreach ($r in 'L', 'R') { $i = [Array]::IndexOf($showKeys, (Get-ShownPage $r)); if ($script:showCombos[$r].SelectedIndex -ne $i) { $script:showCombos[$r].SelectedIndex = $i } } } finally { $script:fillingHaul = $false }
   }
   if (-not $script:assigning) { Update-AssignButtons }
   Update-ScanResult
+  $s = Read-Status
+  $text = if ($s -and $s.ship) { if ($s.ship.error) { "Ship pages: $($s.ship.error)" } else { "Ship page in the browser: http://127.0.0.1:$($s.ship.port)" } } else { '' }
+  if ($shipState.Text -ne $text) { $shipState.Text = $text }
 }
 
 $tray = New-Object System.Windows.Forms.NotifyIcon
@@ -839,7 +927,7 @@ $timer.Interval = [Math]::Max(1, $IntervalSeconds) * 1000
 $timer.Add_Tick({ Invoke-Tick })
 # Fast check for re-rendered images, so spacing changes show up quickly.
 $imageTimer = New-Object System.Windows.Forms.Timer
-$imageTimer.Interval = 400
+$imageTimer.Interval = 200
 $imageTimer.Add_Tick({
     if ($script:quitting) { return }
     foreach ($r in @($script:forms.Keys)) { Update-Image $script:forms[$r] (Get-RolePng $r) }
