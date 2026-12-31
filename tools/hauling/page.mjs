@@ -48,6 +48,13 @@ export function bezel(S, labels, markers, spacing = DEFAULT_SPACING, current = n
   const spotOf = Object.fromEntries(Object.entries(bySpot).map(([spot, t]) => [t, spot]));
   let h = '';
   const loose = [];
+  // How far each corner's rocker labels reach in from the side, so the outer top and bottom labels can give way.
+  const reach = {}, wide = (text, font) => text.length * font * 0.62;
+  for (const [token, text] of Object.entries(labels)) {
+    const c = /^(Day\/night|Symbology|Gain|Contrast) /.exec(spotOf[token] || ''); if (!c) continue;
+    const k = { 'Day/night': 'topleft', Symbology: 'topright', Gain: 'botleft', Contrast: 'botright' }[c[1]];
+    reach[k] = Math.max(reach[k] || 0, (k.endsWith('right') ? rightInset(S) : Math.round(S / 90)) + wide(text, S / 54) + S / 45 + 8);
+  }
   for (const [token, text] of Object.entries(labels)) {
     const p = pos[token];
     if (p) {
@@ -55,7 +62,9 @@ export function bezel(S, labels, markers, spacing = DEFAULT_SPACING, current = n
       const prop = cls === 'top' || cls === 'bot' ? 'left' : 'top';
       // Side labels have little room beside the page: long ones are drawn smaller.
       const small = (cls === 'lft' || cls === 'rgt') && text.length > 7 ? `;font-size:${Math.round(S / 64)}px` : '';
-      h += `<div class="bz ${cls}${on}" style="${prop}:${(p.f * 100).toFixed(2)}%${small}">${esc(text)}</div>`;
+      const start = p.f < 0.5, edge = prop === 'left' ? Math.round(reach[cls + (start ? 'left' : 'right')] || 0) : 0;
+      const place = edge && (start ? p.f : 1 - p.f) * S - wide(text, S / 46) / 2 - (on ? 5 : 0) < edge ? `${start ? 'left' : 'right'}:${edge}px;transform:none` : `${prop}:${(p.f * 100).toFixed(2)}%`;
+      h += `<div class="bz ${cls}${on}" style="${place}${small}">${esc(text)}</div>`;
       continue;
     }
     const spot = spotOf[token] || '';

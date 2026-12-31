@@ -429,3 +429,10 @@ test('plan: stations are shown by their full name, with the Lagrange designator 
   expect(plan.stops.map(s => s.place.name).sort()).toEqual(['Everus Harbor', 'HUR-L1 Green Glade Clinic', 'HUR-L1 Green Glade Station', 'HUR-L2 Faithful Dream Station', 'Seraphim Station']);
   expect(Object.values(plan.jobs).map(j => j.to)).toEqual(['HUR-L2 Faithful Dream Station', 'HUR-L1 Green Glade Station', 'HUR-L1 Green Glade Station', 'HUR-L1 Green Glade Clinic', 'Seraphim Station']);
 });
+
+test('an outer top label gives way to the corner rocker labels', () => {
+  const markers = [{ token: 'button34', spot: 'Top 5' }, { token: 'button42', spot: 'Top 1' }, { token: 'button33', spot: 'Symbology up' }];
+  const at = labels => buildHaulingPage({ plan: { stops: [], contracts: [], jobs: {}, warnings: [] }, labels, markers, spacing: 0.18 });
+  expect(at({ button34: 'SERVER', button33: 'PAGE ▸', button42: 'HAULING' })).toMatch(/right:\d+px;transform:none">SERVER<[\s\S]*left:14\.00%">HAULING</);
+  expect(at({ button34: 'SERVER' })).toContain('left:86.00%">SERVER<');
+});
