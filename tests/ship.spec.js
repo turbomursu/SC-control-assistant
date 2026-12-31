@@ -73,7 +73,7 @@ test('every page draws every scene without broken values', () => {
 
 test('a gunner sees no false zero fuel; the pilot page shows the balance; names are escaped', () => {
   expect(text(pageHtml('ship', scene(4)))).toMatch(/HYDROGEN FUEL – QUANTUM FUEL – DECOYS \/ NOISE – \/ –/);
-  const pilotZero = scene(0); pilotZero.vehicle.state.flight.instruments.hydrogen_fuel = 0;
+  const pilotZero = scene(0); pilotZero.vehicle.state.flight.instruments.hydrogen_fuel = 0; pilotZero.vehicle.state.power.engines = true;
   expect(text(pageHtml('ship', pilotZero))).toContain('HYDROGEN FUEL 0%');
   expect(text(pageHtml('pilot', scene(0)))).toContain('aUEC balance 123,456');
   const evil = scene(0); evil.vehicle.state.name = '<img src=x onerror=1>'; evil.actor.state.tracked_contract.details.title = '<b>x';
@@ -113,6 +113,15 @@ test('the ship data service is found on ports that fetch refuses, such as the st
   expect(await serviceRunning(port)).toBe(false);
   const service = startShipService({ target: () => { throw new Error('no game'); }, dataDir: info.outputPath('data'), port });
   try { await expect.poll(() => serviceRunning(port)).toBe(true); } finally { service.stop(); }
+});
+
+test('fuel is unknown while the engines are off, as the game then sends 0; a real 0 still shows', () => {
+  const f = scene(3), v = f.vehicle.state;
+  Object.assign(v.flight.instruments, { hydrogen_fuel: 0, quantum_fuel: null });
+  v.power.engines = false;
+  expect(values(f, null)).toContain('SC_HydrogenFuel=-1\nSC_QuantumFuel=-1'); expect(pageHtml('ship', f)).not.toContain('>0%<');
+  v.power.engines = true;
+  expect(values(f, null)).toContain('SC_HydrogenFuel=0\n'); expect(pageHtml('ship', f)).toContain('>0%<');
 });
 
 test('values for FoxVox leave the balance out and mark unknown fuel', () => {

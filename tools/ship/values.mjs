@@ -5,8 +5,8 @@ const word=(v,p)=>!v||/UNSPECIFIED$/.test(v)?'None':v.replace(p,'').toLowerCase(
 const text=v=>String(v??'').replace(/[\r\n]+/g,' ').trim()||'None';
 export function values(f,log){const v=f?.vehicle?.state,i=v?.flight?.instruments,a=f?.actor,s=a?.state,sh=v?.shields,w=f?.weapons,q=v?.quantum_travel,cm=t=>w?w.countermeasures.filter(x=>x.type.endsWith(t)).reduce((n,x)=>n+x.amount,0):-1;
  const faces=sh?.faces||[],level=sh?.level??(faces.length?faces.reduce((x,y)=>x+y,0)/faces.length:null),es=log?.elevator?.state;
- // In a turret the game reports 0 fuel whatever the tanks hold, so a gunner's 0 counts as unknown.
- const fuel=x=>x===0&&/GUNNER$/.test(s?.crew_role||'')?-1:pct(x);
+ // In a turret and with the engines off the game reports 0 fuel whatever the tanks hold, so that 0 counts as unknown.
+ const fuel=x=>x===0&&(/GUNNER$/.test(s?.crew_role||'')||v?.power?.engines===false)?-1:pct(x);
  const o={SC_Connected:yes(f),SC_InGame:yes(f?.game?.state==='GAME_STATE_IN_GAME'),SC_InShip:yes(v),SC_Ship:text(v?.name),
   SC_Mode:{NAVIGATION:'NAV',SCM:'SCM',STEALTH:'Stealth'}[v?.master_mode?.mode?.replace('VEHICLE_MASTER_MODE_','')]||'None',
   SC_Hull:pct(v?.health),SC_Shields:pct(level),SC_HydrogenFuel:fuel(i?.hydrogen_fuel),SC_QuantumFuel:fuel(i?.quantum_fuel),SC_Boost:pct(i?.boost?.reserves),

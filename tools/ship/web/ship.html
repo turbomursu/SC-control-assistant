@@ -54,7 +54,7 @@ return card('Freight elevator',dl([['Elevator',e?`<strong>${esc(e.text)}</strong
 function draw(){if(!F)return;const v=F.vehicle?.state,a=F.actor,g=F.game,w=F.weapons,fl=v?.flight,i=fl?.instruments,s=a?.state,vt=a?.vitals,env=a?.environment,q=v?.quantum_travel,ct=s?.tracked_contract,d=g?.debug;
 $('ship').textContent=v?v.name||v.class_name:'Not in a ship';
 set('sub',[v&&esc(v.manufacturer),v&&en(v.type,'VEHICLE_TYPE_'),s?.location&&s.location.hierarchy.map(x=>esc(x.display_name||x.id)).join(' / ')].filter(Boolean).join(' &nbsp; '));
-const fuel=x=>x===0&&/GUNNER$/.test(s?.crew_role||'')?null:x; // the game sends 0 to a gunner
+const fuel=x=>x===0&&(/GUNNER$/.test(s?.crew_role||'')||v?.power?.engines===false)?null:x; // the game sends 0 to a gunner and while the engines are off
 const sh=v?.shields,faces=sh?.faces||[],lvl=has(sh?.level)?sh.level:faces.length?faces.reduce((x,y)=>x+y,0)/faces.length:null;
 set('hero',v?[tile('Speed',num(i?.speed,0)+' <small>m/s</small>'),tile('Hull',pct(v.health),v.health),tile('Shields',pct(lvl),lvl),tile('Hydrogen fuel',pct(fuel(i?.hydrogen_fuel)),fuel(i?.hydrogen_fuel)),tile('Quantum fuel',pct(fuel(i?.quantum_fuel)),fuel(i?.quantum_fuel)),tile('Boost',pct(i?.boost?.reserves),i?.boost?.reserves),tile('Mode',({NAVIGATION:'NAV',SCM:'SCM',STEALTH:'Stealth'})[(v.master_mode?.mode||'').replace('VEHICLE_MASTER_MODE_','')]||'–')].join(''):'<div class="mut">Get into a ship to see its readings.</div>');
 let h='',left='';

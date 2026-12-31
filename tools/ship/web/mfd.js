@@ -44,11 +44,12 @@ export function pageHtml(page, frame, log = null, { status = '', shieldOrder = F
   const v = frame?.vehicle?.state, w = frame?.weapons, a = frame?.actor, s = a?.state, vt = a?.vitals, env = a?.environment, d = frame?.game?.debug;
   const fl = v?.flight, i = fl?.instruments, q = v?.quantum_travel, gunner = /GUNNER$/.test(s?.crew_role || '');
   const inTurret = x => gunner && x === 0 ? null : x; // the game sends 0 for fuel and countermeasures to a gunner
+  const fuel = x => x === 0 && v?.power?.engines === false ? null : inTurret(x); // and 0 for fuel while the engines are off
   const mode = { NAVIGATION: 'NAV', SCM: 'SCM', STEALTH: 'STEALTH' }[(v?.master_mode?.mode || '').replace('VEHICLE_MASTER_MODE_', '')] || none;
   // NAV mode drains the shields to 0 by itself: grey, so that red always means trouble.
   const nav = /NAVIGATION$/.test(v?.master_mode?.mode || ''), shieldGauge = () => (nav ? big('SHIELDS', pct(shields), 'm', shields) : gauge('SHIELDS', shields));
   const head = `<div class="hd"><b>${TITLES[page] || esc(page)}</b><span>${v ? esc(v.name || v.class_name) : ''}</span></div>`;
-  const shields = shieldLevel(v?.shields), h2 = inTurret(i?.hydrogen_fuel), qf = inTurret(i?.quantum_fuel), boost = i?.boost?.reserves;
+  const shields = shieldLevel(v?.shields), h2 = fuel(i?.hydrogen_fuel), qf = fuel(i?.quantum_fuel), boost = i?.boost?.reserves;
   const place = s?.location?.hierarchy?.at(-1), hot = has(env?.external_temperature) ? num(env.external_temperature, 0, '°C') : none;
   if (!frame && page !== 'mission') return head + empty('No ship data', status || 'Waiting for the game.');
   const noShip = () => head + empty('Not in a ship', 'Get into a ship to see its readings.');

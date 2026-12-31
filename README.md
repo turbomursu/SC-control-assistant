@@ -188,7 +188,8 @@ server**. The data is only read; the app never sends anything to the game.
 - Out of the ship, an MFD on Ship, Navigation, Combat or Systems shows Pilot, and goes back to its page in the next ship.
 - Combat draws the shield faces as a square around the hull, in the middle of the page. The game sends them as numbers without names, so which
   number is front, rear, left or right is a setting on the same tab (1 front, 2 rear, 3 left, 4 right until you change it).
-- A dash means that the game did not send a value. In a turret it sends 0 for fuel and countermeasures; those show a dash.
+- A dash means that the game did not send a value. In a turret it sends 0 for fuel and countermeasures, and with the
+  engines off 0 for fuel; those show a dash.
 - The Pilot page shows the aUEC balance.
 
 The full ship page is a web page: **Ship page** on the main page, or **http://127.0.0.1:4190** while the editor or the MFD
