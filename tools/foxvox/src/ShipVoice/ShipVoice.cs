@@ -150,7 +150,7 @@ namespace ScShipVoice
             if (!B("InGame")) return "You are not in the game yet.";
 
             if (command == "where am i") return T("Location") == null ? "Your location is unknown." : $"You are at {T("Location")}." + (B("Armistice") ? " This is an armistice zone." : "");
-            if (command == "health status") return $"Health {P("Health")}. Hunger {P("Hunger")}. Thirst {P("Thirst")}.";
+            if (command == "health status") return $"Health {P("Health")}. Oxygen {P("Oxygen")}. Hunger {P("Hunger")}. Thirst {P("Thirst")}.";
             if (command == "elevator status")
                 return T("Elevator") switch { "Up" => "The freight elevator is up.", "Down" => "The freight elevator is down.", "Moving" => "The freight elevator is moving.", _ => "The freight elevator has not been used yet." };
             if (!B("InShip")) return "You are not in a ship.";
@@ -213,6 +213,8 @@ namespace ScShipVoice
 
         private static Watch[] FreshBody() => new[]
         {
+            new Watch { Value = "SC_Health", Name = "Health", Levels = At("health", 50, 25) },
+            new Watch { Value = "SC_Oxygen", Name = "Oxygen", Levels = At("oxygen", 50, 25) },
             new Watch { Value = "SC_Hunger", Name = "Hunger", Levels = At("hunger", 20) },
             new Watch { Value = "SC_Thirst", Name = "Thirst", Levels = At("thirst", 20) },
         };
@@ -293,7 +295,7 @@ namespace ScShipVoice
             }
             else { _unsafeSince = _unsafeSaid = 0; _tries = 0; }
             AskForHelmet(T, time);
-            text = Run(_body, T, false, text);
+            if (T("SC_Health") != "0") text = Run(_body, T, false, text); // nothing to warn about once dead
             if (T("SC_InShip") != "True") { _watches[0].Armed = false; Damage.Reset(); }
             else
             {

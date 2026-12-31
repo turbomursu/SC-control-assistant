@@ -92,7 +92,7 @@ export function pageHtml(page, frame, log = null, { status = '', shieldOrder = F
     pilot() {
       const of = g => (g && g.max ? g.current / g.max : null), helmet = log?.helmet ? (log.helmet.on ? 'On' : 'Off') : none, air = env?.breathable_atmosphere;
       return head + grid([gauge('HEALTH', of(vt?.health), 0.75, 0.4), gauge('HUNGER', of(vt?.hunger), 0.35, 0.2), gauge('THIRST', of(vt?.thirst), 0.35, 0.2),
-        gauge('OXYGEN', of(vt?.oxygen)), big('HELMET', helmet, helmet === 'Off' ? (air === false ? 'x' : 'w') : ''), big('AIR', has(air) ? (air ? 'Breathable' : 'Not breathable') : none, 't' + (air === false ? ' w' : ''))]) +
+        gauge('OXYGEN', of(vt?.oxygen), 0.5, 0.25), big('HELMET', helmet, helmet === 'Off' ? (air === false ? 'x' : 'w') : ''), big('AIR', has(air) ? (air ? 'Breathable' : 'Not breathable') : none, 't' + (air === false ? ' w' : ''))]) +
         rows([['aUEC balance', num(s?.uec_balance)], ['CrimeStat', num(s?.crime_stat), s?.crime_stat > 0 ? 'x' : ''], ['Heart rate', num(vt?.heart_rate, 0, 'bpm')], ['Body temperature', num(vt?.body_temperature?.current, 1, '°C')],
           ['Outside', hot], ['Radiation', num(env?.ambient_radiation_rate, 2)], ['Gravity', num(vt?.gravity, 2, 'g')], ['Pressure', num(vt?.pressure, 2, 'atm')],
           ['Role', word(s?.crew_role, 'ACTOR_CREW_ROLE_')], ['Doing', word(s?.locomotion, 'ACTOR_LOCOMOTION_STATE_')], ['Place', place ? esc(place.display_name || place.id) : none], ['Intoxication', num(vt?.intoxication_level)]]);

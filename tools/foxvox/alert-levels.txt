@@ -4,5 +4,7 @@ shields = 50, 25, 0
 hull = 75, 50, 25
 hydrogen = 25, 10
 quantum = 25, 10
+health = 50, 25
+oxygen = 50, 25
 hunger = 20
 thirst = 20

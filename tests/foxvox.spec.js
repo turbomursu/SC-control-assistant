@@ -27,5 +27,9 @@ test('every value the FoxVox plugins read is sent', () => {
   const src = ['ShipVoice.cs', 'Damage.cs'].map(f => fs.readFileSync('tools/foxvox/src/ShipVoice/' + f, 'utf8')).join('\n');
   const read = new Set([...src.matchAll(/"(SC_\w+)"/g)].map(m => m[1]).filter(n => n !== 'SC_'));
   expect(read.size).toBeGreaterThan(8);
+  expect([...read]).toEqual(expect.arrayContaining(['SC_Health', 'SC_Oxygen']));
+  const vitals = (health, current) => values({ actor: { vitals: { health: { current: health, max: 100 }, oxygen: { current, max: 1 } } } }, null);
+  expect(vitals(57.2, 0.078)).toMatch(/SC_Health=57\nSC_Oxygen=8\n/);
+  expect(values(null, null)).toContain('SC_Oxygen=-1\n');
   expect([...read].filter(n => !sent.has(n))).toEqual([]);
 });

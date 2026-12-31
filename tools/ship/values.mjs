@@ -16,7 +16,7 @@ export function values(f,log){const v=f?.vehicle?.state,i=v?.flight?.instruments
   SC_Faults:Object.entries({pwr:'Power',wpn:'Weapons',thr:'Thrusters',cool:'Coolers',qdrv:'Quantum drive',radr:'Radar'}).filter(([k])=>/MINOR|MAJOR/.test(v?.annunciators?.[k]||'')).map(([,n])=>n).join(',')||'None',
   SC_ShieldsOn:yes(v?.power?.shield_generators),SC_EnginesOn:yes(v?.power?.engines),SC_WeaponsReady:yes(w?.weapons.length&&w.weapons.every(x=>x.ready_to_fire)),SC_Decoys:cm('DECOY'),SC_Noise:cm('NOISE'),
   SC_QuantumState:word(q?.state,'QUANTUM_TRAVEL_STATE_'),SC_QuantumSpool:pct(q?.spool_ratio),SC_QuantumDestination:text(q?.destination?.display_name),SC_QuantumEta:int(q?.eta_seconds),
-  SC_Health:int(a?.vitals?.health?.current),SC_Thirst:int(a?.vitals?.thirst?.current),SC_Hunger:int(a?.vitals?.hunger?.current),SC_CrimeStat:int(s?.crime_stat),
+  SC_Health:int(a?.vitals?.health?.current),SC_Oxygen:pct(a?.vitals?.oxygen?.max?a.vitals.oxygen.current/a.vitals.oxygen.max:null),SC_Thirst:int(a?.vitals?.thirst?.current),SC_Hunger:int(a?.vitals?.hunger?.current),SC_CrimeStat:int(s?.crime_stat),
   SC_Doing:word(s?.locomotion,'ACTOR_LOCOMOTION_STATE_'),SC_OperatorMode:word(s?.operator_mode,'ACTOR_OPERATOR_MODE_'),SC_Location:text(s?.location?.hierarchy?.at(-1)?.display_name),SC_Armistice:yes(s?.location?.armistice_zone),
   SC_Helmet:log?.helmet?(log.helmet.on?'On':'Off'):'None',SC_HelmetOnHook:yes(log?.helmet?.hook),SC_Breathable:a?.environment?.breathable_atmosphere==null?'None':yes(a.environment.breathable_atmosphere),
   SC_Elevator:es==='OpenIdle'?'Up':es==='ClosedIdle'?'Down':es?'Moving':'None'};
