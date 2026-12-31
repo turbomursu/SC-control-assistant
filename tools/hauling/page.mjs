@@ -1,6 +1,6 @@
 // MFD pages of the hauling planner (768×768, the button charts' look): STOPS (ordered stops) and CARGO (loading plan).
 // Bezel labels name the MFD buttons assigned in the MFD charts window; their positions come from the viewer's markers.
-import { layoutButtons, clampSpacing, DEFAULT_SPACING } from '../mfd-charts/model.mjs';
+import { layoutButtons, rightInset, clampSpacing, DEFAULT_SPACING } from '../mfd-charts/model.mjs';
 
 const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
 export const fmtDist = km => km == null ? 'jump' : km >= 1e6 ? `${(km / 1e6).toFixed(km >= 1e7 ? 0 : 1)} Gm` : km >= 1000 ? `${(km / 1000).toFixed(km >= 1e4 ? 0 : 1)} Mm` : `${Math.round(km)} km`;
@@ -17,8 +17,8 @@ function css(S, H = S, frame = true) {
 body{position:relative;font-family:"Bahnschrift","Segoe UI",Arial,sans-serif;color:#7dff8f;letter-spacing:.02em}
 .bz{position:absolute;font-size:${f(46)}px;font-weight:600;color:#7dff8f;white-space:nowrap}
 .bz.top{top:${f(90)}px;transform:translateX(-50%)}.bz.bot{bottom:${f(90)}px;transform:translateX(-50%)}
-.bz.lft{left:${f(90)}px;transform:translateY(-50%)}.bz.rgt{right:${f(90)}px;transform:translateY(-50%)}
-.main{position:absolute;${frame ? `left:${f(7.5)}px;right:${f(7.5)}px;top:${f(13)}px;bottom:${f(13)}px` : `left:${f(50)}px;right:${f(50)}px;top:${f(60)}px;bottom:${f(60)}px`};display:flex;flex-direction:column;gap:${f(160)}px}
+.bz.lft{left:${f(90)}px;transform:translateY(-50%)}.bz.rgt{right:${rightInset(S)}px;transform:translateY(-50%)}
+.main{position:absolute;${frame ? `left:${f(7.5)}px;right:${f(7.5) + rightInset(S) - f(90)}px;top:${f(13)}px;bottom:${f(13)}px` : `left:${f(50)}px;right:${f(50)}px;top:${f(60)}px;bottom:${f(60)}px`};display:flex;flex-direction:column;gap:${f(160)}px}
 .hd{display:flex;justify-content:space-between;font-size:${f(42)}px;color:#2f9e4a;border-bottom:1px solid #1d5a2a;padding-bottom:${f(200)}px}
 .hd b{color:#7dff8f;font-weight:600}
 .st[data-stop]{cursor:pointer}.st{border:1px solid transparent;border-radius:4px;padding:${f(256)}px ${f(150)}px;display:flex;flex-direction:column;gap:2px}
@@ -65,7 +65,7 @@ export function bezel(S, labels, markers, spacing = DEFAULT_SPACING, current = n
       // The rocker's up end is the upper label: further from the edge in the bottom corners, nearer in the top ones.
       const inner = v === 'top' ? corner[2] === 'down' : corner[2] === 'up';
       const off = Math.round(S / 90) + (inner ? Math.round(S / 34) : 0);
-      h += `<div class="bz${token === current ? ' on' : ''}" style="${v}:${off}px;${hz}:${Math.round(S / 90)}px;font-size:${Math.round(S / 54)}px">${/[▲▼]/.test(text) ? '' : corner[2] === 'up' ? '▲ ' : '▼ '}${esc(text)}</div>`;
+      h += `<div class="bz${token === current ? ' on' : ''}" style="${v}:${off}px;${hz}:${hz === 'right' ? rightInset(S) : Math.round(S / 90)}px;font-size:${Math.round(S / 54)}px">${/[▲▼]/.test(text) ? '' : corner[2] === 'up' ? '▲ ' : '▼ '}${esc(text)}</div>`;
       continue;
     }
     loose.push(`${token.replace('button', 'b')}: ${text}`);

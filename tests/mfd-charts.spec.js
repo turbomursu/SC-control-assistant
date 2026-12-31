@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
-import { parseSlots, parseProfileSlots, mergeSlots, parseBindings, parseMarkers, layoutButtons, buildPage, shortLabels, osbPositions, deviceBindings, ICP_CONTROLS, buildIcpPage,
+import { parseSlots, parseProfileSlots, mergeSlots, parseBindings, parseMarkers, layoutButtons, buildPage, shortLabels, rightInset, osbPositions, deviceBindings, ICP_CONTROLS, buildIcpPage,
   deviceMarkers, markerCrops, buildDevicePage, PICTURE_CHARTS, ICP, MFDS, slotFor } from '../tools/mfd-charts/model.mjs';
 
 const am = maps => `<ActionMaps>${maps}</ActionMaps>`;
@@ -205,4 +205,14 @@ test('the profile decides the slots; Game.log only adds devices the profile does
   expect(mergeSlots({ js1: 'A' }, { js1: 'B', js2: 'C', js3: 'A' })).toEqual({ js1: 'A', js2: 'C' });
   expect(mergeSlots({}, { js2: 'C' })).toEqual({ js2: 'C' });
   expect(parseProfileSlots('<options type="joystick" instance="7" Product="A &amp; B {X}"/>')).toEqual({ js7: 'A & B' });
+});
+
+test('right-edge labels stay clear of the MFD frame on the chart, hauling and ship pages', async () => {
+  const { buildHaulingPage } = await import('../tools/hauling/page.mjs');
+  const markers = [{ token: 'button1', spot: 'Right 1' }, { token: 'button2', spot: 'Contrast up' }, { token: 'button3', spot: 'Left 1' }];
+  const chart = buildPage({ title: 'MFD', slot: 'js3', bound: {}, markers, extra: { button1: 'SCAN', button2: 'NAV', button3: 'SHIP' } });
+  const hauling = buildHaulingPage({ plan: { stops: [], contracts: [], jobs: {}, warnings: [] }, labels: { button1: 'SCAN', button2: 'NAV' }, markers });
+  expect(rightInset(768)).toBe(20);
+  for (const html of [chart, hauling]) { expect(html).toContain('rgt{right:20px'); expect(html).toMatch(/bottom:\d+px;right:20px/); expect(html).toContain('lft{left:9px'); }
+  expect(fs.readFileSync(new URL('../tools/ship/web/mfd.html', import.meta.url), 'utf8')).toContain('.bz.rgt{right:20px');
 });

@@ -148,6 +148,8 @@ export function shortLabels(actions) {
 
 // Relative centres of the five bezel buttons along each screen edge: the middle one at 0.5, the others `spacing` apart.
 // The spacing is user-adjusted on the real screens (MFD charts window); it is not a measured value.
+// Room at the right screen edge, in pixels: the MFD's frame covers the last character there, so it is one character more than elsewhere.
+export const rightInset = S => Math.round(S / 90 + S / 70);
 export const DEFAULT_SPACING = 0.15, MIN_SPACING = 0.08, MAX_SPACING = 0.18;
 export const clampSpacing = s => Number.isFinite(+s) ? Math.min(MAX_SPACING, Math.max(MIN_SPACING, +s)) : DEFAULT_SPACING;
 export const osbPositions = (spacing = DEFAULT_SPACING) => [-2, -1, 0, 1, 2].map(i => 0.5 + i * clampSpacing(spacing));
@@ -174,7 +176,7 @@ function css(S) {
 body{position:relative;font-family:"Bahnschrift","Segoe UI",Arial,sans-serif;color:#7dff8f;letter-spacing:.02em}
 .l{position:absolute;font-size:${f(46)}px;font-weight:600;line-height:1.2}.l div+div{margin-top:${f(256)}px}.l i{font-style:normal;font-weight:400;font-size:${f(59)}px;color:#ffd166;margin-right:4px}
 .top,.bot{text-align:center;transform:translateX(-50%);width:max-content}.top{top:${f(90)}px}.bot{bottom:${f(90)}px}
-.lft,.rgt{max-width:${Math.round(S * .32)}px;transform:translateY(-50%)}.lft{left:${f(90)}px}.rgt{right:${f(90)}px;text-align:right}
+.lft,.rgt{max-width:${Math.round(S * .32)}px;transform:translateY(-50%)}.lft{left:${f(90)}px}.rgt{right:${rightInset(S)}px;text-align:right}
 .ol{transform:none;text-align:left}.or{transform:none;text-align:right}
 .cor{font-size:${f(54)}px;white-space:nowrap}.cor.r{text-align:right}
 .mid{position:absolute;left:33%;right:33%;top:33%;bottom:33%;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;gap:6px;color:#3f7a49;font-size:${f(62)}px}
@@ -209,7 +211,7 @@ export function buildPage({ title, slot, bound, markers, size = 768, note = '', 
     const ends = [['up', '▲ '], ['down', '▼ ']].map(([end, arrow]) => { const t = bySpot[`${name} ${end}`]; if (t) placed.add(t); return { arrow, list: t ? labels(t) : [] }; }).filter(e => e.list.length);
     if (!ends.length) continue;
     cornerWidth[v + hz] = Math.max(...ends.map(e => widest(e.list, S / 54) + S / 45));
-    h += `<div class="l cor${hz === 'right' ? ' r' : ''}" style="${v}:${pad}px;${hz}:${pad}px">${ends.map(e => lines(e.list, e.list.some(x => /[▲▼]/.test(x.text)) ? '' : e.arrow)).join('')}</div>`;
+    h += `<div class="l cor${hz === 'right' ? ' r' : ''}" style="${v}:${pad}px;${hz}:${hz === 'right' ? rightInset(S) : pad}px">${ends.map(e => lines(e.list, e.list.some(x => /[▲▼]/.test(x.text)) ? '' : e.arrow)).join('')}</div>`;
   }
   for (const [t, p] of Object.entries(pos)) {
     placed.add(t);
@@ -219,7 +221,7 @@ export function buildPage({ title, slot, bound, markers, size = 768, note = '', 
     if (cls === 'top' || cls === 'bot') {
       // Centred on the button and no wider than the space to its neighbours; an outer label gives way to the corner's.
       const room = Math.round(clampSpacing(spacing) * S) - 6, half = Math.min(room, widest(list, S / 46)) / 2, start = p.f < 0.5;
-      const corner = cornerWidth[(cls === 'top' ? 'top' : 'bottom') + (start ? 'left' : 'right')] || 0, edge = Math.round(pad + corner + (corner ? 8 : 0));
+      const corner = cornerWidth[(cls === 'top' ? 'top' : 'bottom') + (start ? 'left' : 'right')] || 0, edge = Math.round((start ? pad : rightInset(S)) + corner + (corner ? 8 : 0));
       if ((start ? p.f : 1 - p.f) * S - half < edge) { side = start ? ' ol' : ' or'; style = `${start ? 'left' : 'right'}:${edge}px`; }
       style += `;max-width:${room}px`;
     }
