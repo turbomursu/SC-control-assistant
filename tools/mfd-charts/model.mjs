@@ -133,6 +133,19 @@ export function caption(action) {
   return { text: action.replace(/^v_/, '').replace(/_toggle$|^toggle_/g, '').replace(/_/g, ' ').toUpperCase() };
 }
 
+// Short labels for the MFD screens: words that only name the group a function belongs to (WEAPON, MINING...) are left out.
+// The other charts and the lists keep the full caption.
+const SHORT = {
+  v_weapon_aim_type_cycle: 'AIM CYCLE', v_weapon_aim_type_set_auto: 'AIM AUTO', v_weapon_aim_type_set_pip_aiming: 'AIM PIP', v_weapon_aim_type_set_painting: 'AIM PAINTING',
+  v_weapon_pip_prec_line_on: 'PIP LINE ON', v_weapon_pip_prec_line_off: 'PIP LINE OFF', v_weapon_pip_prec_line_toggle: 'PIP LINE',
+};
+const shorten = text => text.replace('RESOURCE NET', 'RESOURCES').replace(/\b(WEAPONS?|MINING|SALVAGE|PRESET|MFD|QUICK ACTION|USE|SET|TOGGLE)\b/g, '').replace(/([A-Z])(\d+)$/, '$1 $2').replace(/ +/g, ' ').trim() || text;
+/** { action: { text, hold } } for the actions of one MFD. Two that would get the same short label keep their full captions. */
+export function shortLabels(actions) {
+  const list = [...new Set(actions)].map(a => { const c = caption(a); return { a, full: c.text, hold: !!c.hold, text: SHORT[a] || shorten(c.text) }; });
+  return Object.fromEntries(list.map(x => [x.a, { hold: x.hold, text: list.some(y => y !== x && y.text === x.text && y.full !== x.full) ? x.full : x.text }]));
+}
+
 // Relative centres of the five bezel buttons along each screen edge: the middle one at 0.5, the others `spacing` apart.
 // The spacing is user-adjusted on the real screens (MFD charts window); it is not a measured value.
 export const DEFAULT_SPACING = 0.15, MIN_SPACING = 0.08, MAX_SPACING = 0.18;
@@ -154,74 +167,68 @@ export function layoutButtons(slot, bound, markers, spacing = DEFAULT_SPACING) {
   return { bySpot, pos };
 }
 
+// The labels look and sit like the ones on the ship pages (tools/ship/web/mfd.html, bezel() in tools/hauling/page.mjs).
 function css(S) {
-  const fs1 = Math.round(S / 40), fs2 = Math.round(S / 52), fs3 = Math.round(S / 62), pad = Math.round(S / 90);
+  const f = n => Math.round(S / n);
   return `*{box-sizing:border-box;margin:0}html,body{width:${S}px;height:${S}px;overflow:hidden;background:#000}
 body{position:relative;font-family:"Bahnschrift","Segoe UI",Arial,sans-serif;color:#7dff8f;letter-spacing:.02em}
-.l{position:absolute;display:flex;flex-direction:column;gap:${Math.round(S / 260)}px;line-height:1.08}
-.a{font-size:${fs1}px;font-weight:600}.a.h{font-size:${fs2}px;font-weight:400;opacity:.85}.a i{font-style:normal;font-size:${fs3}px;color:#ffd166;margin-right:4px}
-.a b{display:inline-block;width:${Math.round(S / 110)}px;height:${Math.round(S / 110)}px;border-radius:2px;margin-right:5px;vertical-align:middle}
-.a.r b{margin:0 0 0 5px}
-.n{font-size:${fs3}px;color:#3f7a49;font-family:Consolas,monospace}
-.w{white-space:nowrap}.top .a,.bot .a{font-size:${fs2 + 1}px}.top .a.h,.bot .a.h{font-size:${fs3 + 1}px}
-.top,.bot{width:${Math.round(S * .136)}px;text-align:center;align-items:center;transform:translateX(-50%)}.top{top:${pad}px}.bot{bottom:${pad}px;flex-direction:column-reverse}
-.ol,.or{transform:none}.ol{text-align:left;align-items:flex-start}.or{text-align:right;align-items:flex-end}
-.lft,.rgt{max-width:${Math.round(S * .34)}px;transform:translateY(-50%)}.lft{left:${pad}px}.rgt{right:${pad}px;text-align:right;align-items:flex-end}
-.cor{width:${Math.round(S * .145)}px;font-size:${fs3}px;gap:1px}.cor .a{font-size:${fs3 + 1}px}
-.mid{position:absolute;left:31%;right:31%;top:33%;bottom:33%;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;gap:6px;color:#3f7a49;font-size:${fs3}px}
-.mid h1{font-size:${Math.round(S / 26)}px;color:#2f9e4a;font-weight:600}.mid .o{color:#7dff8f;font-size:${fs2}px}.mid .warn{color:#ffd166;font-size:${fs2}px}`;
+.l{position:absolute;font-size:${f(46)}px;font-weight:600;line-height:1.2}.l div+div{margin-top:${f(256)}px}.l i{font-style:normal;font-weight:400;font-size:${f(59)}px;color:#ffd166;margin-right:4px}
+.top,.bot{text-align:center;transform:translateX(-50%);width:max-content}.top{top:${f(90)}px}.bot{bottom:${f(90)}px}
+.lft,.rgt{max-width:${Math.round(S * .32)}px;transform:translateY(-50%)}.lft{left:${f(90)}px}.rgt{right:${f(90)}px;text-align:right}
+.ol{transform:none;text-align:left}.or{transform:none;text-align:right}
+.cor{font-size:${f(54)}px;white-space:nowrap}.cor.r{text-align:right}
+.mid{position:absolute;left:33%;right:33%;top:33%;bottom:33%;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;gap:6px;color:#3f7a49;font-size:${f(62)}px}
+.mid h1{font-size:${f(26)}px;color:#2f9e4a;font-weight:600}.mid .o{color:#7dff8f;font-size:${f(52)}px}.mid .warn{color:#ffd166;font-size:${f(52)}px}`;
 }
 
 // One square page for one MFD. slot === null means the game has not reported this MFD.
 // extra: { buttonN: text } labels for this app's own MFD buttons (hauling), drawn with an orange dot, and an APP tag when the game uses the button too.
 export function buildPage({ title, slot, bound, markers, size = 768, note = '', spacing = DEFAULT_SPACING, extra = {} }) {
-  const S = size, pad = Math.round(S / 90) + 'px';
+  const S = size, pad = Math.round(S / 90);
   const head = `<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>${css(S)}</style></head><body>`;
   if (!slot) return `${head}<div class="mid"><h1>${esc(title)}</h1><div class="warn">Not reported by the game log.</div>${note ? `<div>${esc(note)}</div>` : ''}</div></body></html>`;
   if (Object.keys(extra).length) {
     bound = { ...bound };
-    for (const [t, text] of Object.entries(extra)) bound[`${slot}_${t}`] = [...(bound[`${slot}_${t}`] || []), { action: '', label: text, colour: '#ffa94d', tags: bound[`${slot}_${t}`] ? ['app'] : [] }];
+    for (const [t, text] of Object.entries(extra)) bound[`${slot}_${t}`] = [...(bound[`${slot}_${t}`] || []), { action: '', label: text, tags: bound[`${slot}_${t}`] ? ['app'] : [] }];
   }
-  // Right-side labels end with the colour dot (next to the bezel button); others start with it.
-  const lines = (token, right = false) => (bound[`${slot}_${token}`] || []).map(x => {
-    const c = x.label ? { text: x.label } : caption(x.action), more = [c.hold ? 'HOLD' : '', ...x.tags.map(t => t.toUpperCase())].filter(Boolean).join(' ');
-    const tag = more ? `<i>${esc(more)}</i>` : '', dot = `<b style="background:${x.colour}"></b>`, words = c.text.split(' ');
-    if (right) {
-      const last = words.pop();
-      return `<span class="a r${c.hold ? ' h' : ''}">${words.length ? `${tag}${esc(words.join(' '))} ` : ''}<span class="w">${words.length ? '' : tag}${esc(last)}${dot}</span></span>`;
-    }
-    const [first, ...rest] = words;
-    return `<span class="a${c.hold ? ' h' : ''}"><span class="w">${tag}${dot}${esc(first)}</span> ${esc(rest.join(' '))}</span>`;
-  }).join('');
+  const mine = Object.keys(bound).filter(k => k.startsWith(slot + '_button'));
+  const short = shortLabels(mine.flatMap(k => bound[k]).filter(x => !x.label).map(x => x.action));
+  // One button's labels, functions that need the button held last.
+  const labels = token => (bound[`${slot}_${token}`] || []).map(x => {
+    const c = x.label ? { text: x.label, hold: false } : short[x.action];
+    return { text: c.text, hold: c.hold, more: [c.hold ? 'HOLD' : '', ...x.tags.map(t => t.toUpperCase())].filter(Boolean).join(' ') };
+  }).sort((a, b) => +a.hold - +b.hold);
+  const lines = (list, arrow = '') => list.map(x => `<div>${x.more ? `<i>${esc(x.more)}</i>` : ''}${arrow}${esc(x.text)}</div>`).join('');
+  const widest = (list, font) => Math.max(0, ...list.map(x => (x.text.length + (x.more ? x.more.length + 1 : 0)) * font * 0.62));
   const { bySpot, pos } = layoutButtons(slot, bound, markers, spacing);
   const placed = new Set();
   let h = '';
-  for (const [t, p] of Object.entries(pos)) {
-    const [cls, prop] = EDGES[p.edge]; placed.add(t);
-    // Outermost top/bottom labels start at their button and extend inwards, but not into a corner rocker's labels.
-    const outer = (cls === 'top' || cls === 'bot') && Math.abs(p.f - 0.5) > 1.5 * clampSpacing(spacing) + 1e-9;
-    const corner = { top: ['Day/night', 'Symbology'], bot: ['Gain', 'Contrast'] }[cls]?.[p.f < 0.5 ? 0 : 1];
-    const clear = corner && (bySpot[`${corner} up`] || bySpot[`${corner} down`]) ? Math.round(S / 90 + S * 0.145 + 4) : 0;
-    const inset = Math.max(clear, Math.round((p.f < 0.5 ? p.f : 1 - p.f) * S - S * 0.025));
-    const style = !outer ? `${prop}:${p.f * 100}%` : `${p.f < 0.5 ? 'left' : 'right'}:${inset}px`;
-    h += `<div class="l ${cls}${outer ? (p.f < 0.5 ? ' ol' : ' or') : ''}" style="${style}"><span class="n">${t.replace('button', 'b')}</span>${lines(t, p.edge === 'Right')}</div>`;
+  // The rockers' labels stand in the corners; an up arrow or down arrow tells which end, unless the text has an arrow of its own.
+  const cornerWidth = {};
+  for (const [name, v, hz] of [['Day/night', 'top', 'left'], ['Symbology', 'top', 'right'], ['Gain', 'bottom', 'left'], ['Contrast', 'bottom', 'right']]) {
+    const ends = [['up', '▲ '], ['down', '▼ ']].map(([end, arrow]) => { const t = bySpot[`${name} ${end}`]; if (t) placed.add(t); return { arrow, list: t ? labels(t) : [] }; }).filter(e => e.list.length);
+    if (!ends.length) continue;
+    cornerWidth[v + hz] = Math.max(...ends.map(e => widest(e.list, S / 54) + S / 45));
+    h += `<div class="l cor${hz === 'right' ? ' r' : ''}" style="${v}:${pad}px;${hz}:${pad}px">${ends.map(e => lines(e.list, e.list.some(x => /[▲▼]/.test(x.text)) ? '' : e.arrow)).join('')}</div>`;
   }
-  const corner = (style, name, right = false) => {
-    const up = bySpot[`${name} up`], dn = bySpot[`${name} down`]; if (!up && !dn) return '';
-    [up, dn].forEach(t => t && placed.add(t));
-    const row = (t, arrow) => t ? `<span class="n">${name.toUpperCase()} ${arrow} ${t.replace('button', 'b')}</span>${lines(t, right)}` : '';
-    return `<div class="l cor" style="${style}">${row(up, '▲')}${row(dn, '▼')}</div>`;
-  };
-  const right = 'text-align:right;align-items:flex-end';
-  h += corner(`left:${pad};top:${pad}`, 'Day/night') + corner(`right:${pad};top:${pad};${right}`, 'Symbology', true);
-  h += corner(`left:${pad};bottom:${pad};justify-content:flex-end`, 'Gain') + corner(`right:${pad};bottom:${pad};${right};justify-content:flex-end`, 'Contrast', true);
-  const other = Object.keys(bound).filter(k => k.startsWith(slot + '_button') && !placed.has(k.slice(slot.length + 1)))
-    .sort((a, b) => +a.replace(/\D+/g, '') - +b.replace(/\D+/g, '')).map(k => {
-      const t = k.slice(slot.length + 1), marked = (markers || []).some(m => m.token === t);
-      return `<div class="o">${t.replace('button', 'b')} ${marked ? '(marked, unnamed spot)' : '(position not recorded)'}: ${bound[k].map(x => esc(x.label || caption(x.action).text)).join(' / ')}</div>`;
-    }).join('');
+  for (const [t, p] of Object.entries(pos)) {
+    placed.add(t);
+    const list = labels(t); if (!list.length) continue;
+    const [cls, prop] = EDGES[p.edge];
+    let style = `${prop}:${(p.f * 100).toFixed(2)}%`, side = '';
+    if (cls === 'top' || cls === 'bot') {
+      // Centred on the button and no wider than the space to its neighbours; an outer label gives way to the corner's.
+      const room = Math.round(clampSpacing(spacing) * S) - 6, half = Math.min(room, widest(list, S / 46)) / 2, start = p.f < 0.5;
+      const corner = cornerWidth[(cls === 'top' ? 'top' : 'bottom') + (start ? 'left' : 'right')] || 0, edge = Math.round(pad + corner + (corner ? 8 : 0));
+      if ((start ? p.f : 1 - p.f) * S - half < edge) { side = start ? ' ol' : ' or'; style = `${start ? 'left' : 'right'}:${edge}px`; }
+      style += `;max-width:${room}px`;
+    }
+    h += `<div class="l ${cls}${side}" style="${style}">${lines(list)}</div>`;
+  }
+  const other = mine.filter(k => !placed.has(k.slice(slot.length + 1))).sort((a, b) => +a.replace(/\D+/g, '') - +b.replace(/\D+/g, ''))
+    .map(k => { const t = k.slice(slot.length + 1); return `<div class="o">${t.replace('button', 'b')}: ${labels(t).map(x => esc(x.text)).join(' / ')}</div>`; }).join('');
   const axes = Object.keys(bound).filter(k => k.startsWith(slot + '_') && !k.startsWith(slot + '_button')).length;
-  return `${head}${h}<div class="mid"><h1>${esc(title)}</h1><div>${slot}${note ? ' · ' + esc(note) : ''}</div>${other}${axes ? `<div class="o">${axes} non-button input(s) not shown</div>` : ''}</div></body></html>`;
+  return `${head}${h}<div class="mid"><h1>${esc(title)}</h1><div>${slot}${note ? ' · ' + esc(note) : ''}</div>${other}${axes ? `<div>${axes} non-button input(s) not shown</div>` : ''}</div></body></html>`;
 }
 
 const AXIS_TOKENS = ['x', 'y', 'z', 'rotx', 'roty', 'rotz', 'slider1', 'slider2'];

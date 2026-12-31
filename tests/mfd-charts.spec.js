@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
-import { parseSlots, parseProfileSlots, mergeSlots, parseBindings, parseMarkers, layoutButtons, buildPage, osbPositions, deviceBindings, ICP_CONTROLS, buildIcpPage,
+import { parseSlots, parseProfileSlots, mergeSlots, parseBindings, parseMarkers, layoutButtons, buildPage, shortLabels, osbPositions, deviceBindings, ICP_CONTROLS, buildIcpPage,
   deviceMarkers, markerCrops, buildDevicePage, PICTURE_CHARTS, ICP, MFDS, slotFor } from '../tools/mfd-charts/model.mjs';
 
 const am = maps => `<ActionMaps>${maps}</ActionMaps>`;
@@ -127,11 +127,20 @@ test('page reports an MFD the game did not list', () => {
   expect(html).toContain('game not running');
 });
 
-test('right-edge labels put the colour dot after the text', () => {
-  const bound = { js3_button1: [{ action: 'v_starmap', colour: '#111', tags: [] }], js3_button31: [{ action: 'v_starmap', colour: '#222', tags: [] }] };
-  const html = buildPage({ title: 'MFD', slot: 'js3', bound, markers: [{ token: 'button1', spot: 'Left 1' }, { token: 'button31', spot: 'Right 1' }] });
-  expect(html).toContain('<b style="background:#111"></b>STARMAP');
-  expect(html).toContain('STARMAP<b style="background:#222"></b>');
+test('MFD labels are short, without button numbers, and show what needs a hold', () => {
+  const x = action => ({ action, colour: '#111', tags: [] });
+  const bound = { js3_button1: [x('v_weapon_preset_qid_jammer')], js3_button31: [x('v_mining_use_consumable1')], js3_button14: [x('v_mfd_select_view_configuration_long'), x('v_mfd_select_view_diagnostics_short')],
+    js3_button22: [x('v_weapon_pip_prec_line_on')], js3_button48: [x('v_emergency_exit')] };
+  const html = buildPage({ title: 'MFD', slot: 'js3', bound, extra: { button42: 'HAULING' }, markers: [{ token: 'button1', spot: 'Left 1' }, { token: 'button31', spot: 'Right 1' }, { token: 'button14', spot: 'Bottom 2' },
+    { token: 'button22', spot: 'Contrast up' }, { token: 'button42', spot: 'Top 1' }, { token: 'button40', spot: 'Top 2' }] });
+  for (const text of ['<div>QID JAMMER</div>', '<div>CONSUMABLE 1</div>', '<div>DIAGNOSTICS</div><div><i>HOLD</i>CONFIG</div>', '<div>▲ PIP LINE ON</div>', '<div>HAULING</div>', 'b48: EMERGENCY EXIT']) expect(html).toContain(text);
+  expect(html).not.toMatch(/WEAPON|MINING|>b\d+<|#111/);
+  expect((html.match(/class="l /g) || []).length).toBe(5); // nothing for the unused button
+});
+
+test('two functions that would get the same short label keep their full names', () => {
+  const s = shortLabels(['v_weapon_gimbal_toggle', 'v_mining_gimbal_toggle', 'v_horn']);
+  expect(Object.values(s).map(c => c.text)).toEqual(['WEAPON GIMBAL', 'MINING GIMBAL', 'HORN']);
 });
 
 test('slots from real Game.log line shapes: startup enumeration, and the latest dump even across a second boundary', () => {
