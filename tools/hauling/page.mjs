@@ -86,13 +86,14 @@ function page(S, title, body, H = S, frame = true) {
   return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>${css(S, H, frame)}</style></head><body>${body}</body></html>`;
 }
 
-// Lots with the same cargo (and, when loading, the same destination) are summed into one line.
+// Lots with the same cargo are summed into one line: when loading ('up') per destination, when unloading ('dn') per pickup
+// place, or all together ('all').
 function lots(plan, ids, dir) {
   const rows = new Map();
   for (const id of ids) {
     const j = plan.jobs[id] || {};
-    const key = `${j.tag}|${j.cargo}|${dir === 'up' ? j.to : ''}|${j.unit}`;
-    const r = rows.get(key) || { tag: j.tag, cargo: j.cargo, to: j.to, unit: j.unit, scu: 0, unknown: false, estimated: false };
+    const key = `${j.tag}|${j.cargo}|${dir === 'up' ? j.to : dir === 'dn' ? j.origin || '' : ''}|${j.unit}`;
+    const r = rows.get(key) || { tag: j.tag, cargo: j.cargo, to: j.to, origin: j.origin, unit: j.unit, scu: 0, unknown: false, estimated: false };
     if (j.scu == null) r.unknown = true; else r.scu += j.scu;
     if (j.estimated) r.estimated = true;
     rows.set(key, r);
@@ -101,7 +102,7 @@ function lots(plan, ids, dir) {
 }
 const items = (plan, ids, dir) => lots(plan, ids, dir).map(r => {
   const amount = r.unknown ? (r.scu ? `${r.scu}+? SCU` : '? SCU') : `${r.estimated ? '~' : ''}${r.scu} ${r.unit === 'boxes' ? 'boxes' : 'SCU'}`;
-  return `<div class="it">${r.tag ? `<span class="tg">${esc(r.tag)}</span>` : ''}<span class="${dir}">${dir === 'dn' ? '▼' : '▲'} ${esc(amount)}</span> ${esc(r.cargo || 'cargo')}${dir === 'up' ? ` → ${esc(r.to)}` : ''}</div>`;
+  return `<div class="it">${r.tag ? `<span class="tg">${esc(r.tag)}</span>` : ''}<span class="${dir}">${dir === 'dn' ? '▼' : '▲'} ${esc(amount)}</span> ${esc(r.cargo || 'cargo')}${dir === 'up' ? ` → ${esc(r.to)}` : r.origin ? ` ← ${esc(r.origin)}` : ''}</div>`;
 }).join('');
 const stopLines = (plan, s) => 1.6 + lots(plan, s.unload, 'dn').length + lots(plan, s.load, 'up').length;
 
@@ -290,7 +291,7 @@ function cargoBody(S, plan, sel, layer, H = S, frame = true) {
   for (const b of L.leftOver || []) add(b, true);
   const counts = sizes => Object.entries(sizes.reduce((m, s) => ((m[s] = (m[s] || 0) + 1), m), {})).sort((a, b) => +b[0] - +a[0]).map(([s, n]) => `${n}×${s}`).join(', ');
   // Unloading here: each lot with its boxes and where they are.
-  const unloadRows = lots(plan, stop.unload, 'dn').map(r => {
+  const unloadRows = lots(plan, stop.unload, 'all').map(r => {
     const mine = out.filter(b => plan.jobs[b.job]?.tag === r.tag && plan.jobs[b.job]?.cargo === r.cargo);
     const where = [...new Set(mine.map(b => (b.grid < 0 ? 'off grid' : plan.ship.grids.length > 1 ? `grid ${b.grid + 1}` : '')).filter(Boolean))].join(', ');
     const amount = r.unknown ? '? SCU' : `${r.estimated ? '~' : ''}${r.scu} SCU`;

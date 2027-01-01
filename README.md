@@ -332,6 +332,9 @@ its button chart.
   shortest; above that it is the best order found, improved by moving single
   stops (shown as approximate). Distances are straight lines between places
   (`jump` for another system), not flight paths.
+- **Each lot names its other end** on the STOPS page: a pickup shows where the
+  cargo goes (`▲ 40 SCU Scrap → Port Tressler`), a delivery where it came from
+  (`▼ 40 SCU Scrap ← Everus Harbor`), also once it is on board.
 - **Contracts are lettered** A, B, C… on the STOPS page and in the window, and
   the footer lists each contract's stops in order (`A 1→3 · B 2→4→5`). The game
   does not say how much each pickup of a several-pickups contract hands out, so

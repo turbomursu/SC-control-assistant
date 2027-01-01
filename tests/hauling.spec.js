@@ -248,6 +248,7 @@ test('MFD pages: stops with bezel labels, the cargo hold, and an empty state', (
   expect(html).toMatch(/\d+ contracts · /);
   expect(html).not.toContain(`>${plan.contracts.length} contracts`); // the manual contract counts too
   expect(html).toContain('▲ 40 SCU</span> Scrap → Port Tressler');
+  expect(html).toContain('▼ 40 SCU</span> Scrap ← Everus Harbor'); // the delivery names its pickup place
   expect(html).toMatch(/class="bz top"[^>]*>NEXT ▸</);
   expect(html).toMatch(/bottom:\d+px;left:\d+px[^>]*>▲ SCAN</);
   expect(html).toContain('b3: DONE'); // a button with no marked spot is listed in the footer
@@ -355,6 +356,12 @@ test('several pickups for one drop-off: a lot per pickup, all routed before the 
   // First pickup done and 4 SCU delivered: only the second lot is left.
   const later = buildHaulPlan({ missions: mission({ state: 'complete' }, { done: 4 }), wiki: w, resolveAll: null, scans });
   expect(Object.values(later.jobs).map(j => [j.from, j.scu])).toEqual([['HUR-L1 Green Glade Station', 3]]);
+  // Each delivery line names its pickup place, one line per place; also for cargo already on board.
+  const unload = buildHaulingPage({ plan, view: { page: 'stops', stop: 2, layer: 0 } });
+  expect(unload).toContain('▼ ~4 SCU</span> Waste ← HUR-L5 High Course Station');
+  expect(unload).toContain('▼ ~3 SCU</span> Waste ← HUR-L1 Green Glade Station');
+  const aboard = buildHaulPlan({ missions: mission({ state: 'complete' }), wiki: w, resolveAll: null, scans });
+  expect(Object.values(aboard.jobs)[0]).toMatchObject({ pickedUp: true, origin: 'HUR-L5 High Course Station' });
   // A lot's SCU fixed in the window replaces the guess.
   const id = Object.keys(plan.jobs)[0];
   const fixed = buildHaulPlan({ missions: mission(), wiki: w, resolveAll: null, scans, overrides: { amounts: { [id]: { scu: 5 } } } });

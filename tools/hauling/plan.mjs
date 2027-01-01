@@ -185,9 +185,12 @@ export function buildHaulPlan({ missions, wiki, resolveAll, overrides = {}, scan
         else if (multi && pickedUp && scu != null && credit > 0) { const c = Math.min(credit, scu); credit -= c; scu -= c; if (!scu && amount.scu == null) return; }
         const cargo = amount.cargo || cargo0;
         const to = placeFor(m, d, d.place || s?.to, { fixKey: id });
-        const from = pickedUp ? null : placeFor(m, p, c?.from || s?.from, { own: multi });
+        const source = p ? placeFor(m, p, c?.from || s?.from, { own: multi }) : s?.from ? makePlace(s.from, byName(s.from)) : null;
+        const from = pickedUp ? null : source;
+        // Where it came from, also once it is on board; null when not known.
+        const origin = source && source.name !== 'Unknown place' ? source.name : null;
         if (!done.has(id)) jobs.push({ id, scu, from, to });
-        info[id] = { mission: m.id, tag, title: m.title || scan?.title || m.contract, cargo, scu, unit: d.unit || s?.unit || 'SCU', pickup: pickupId, from: from?.name || (multi ? c?.from || null : null), to: to.name, maxBox: scan?.maxBox || lotBox || null, scanned: !!s, estimated: multi && !exactShares && amount.scu == null && scu != null, pickups: n, done: done.has(id), pickedUp };
+        info[id] = { mission: m.id, tag, title: m.title || scan?.title || m.contract, cargo, scu, unit: d.unit || s?.unit || 'SCU', pickup: pickupId, from: from?.name || (multi ? c?.from || null : null), origin, to: to.name, maxBox: scan?.maxBox || lotBox || null, scanned: !!s, estimated: multi && !exactShares && amount.scu == null && scu != null, pickups: n, done: done.has(id), pickedUp };
       });
     });
   }
@@ -196,9 +199,9 @@ export function buildHaulPlan({ missions, wiki, resolveAll, overrides = {}, scan
     const id = 'manual_' + x.id;
     const tag = (manualTags[x.title || x.id] ||= nextTag());
     const from = x.from ? makePlace(x.from, byName(x.from), id + '_from') : null, to = makePlace(x.to, byName(x.to), id + '_to');
-    if (done.has(id)) { info[id] = { mission: null, manual: x.id, tag, title: x.title || 'Manual', cargo: x.cargo || null, scu: x.scu ?? null, unit: 'SCU', pickup: null, from: from?.name || null, to: to.name, maxBox: x.maxBox || null, done: true }; continue; }
+    if (done.has(id)) { info[id] = { mission: null, manual: x.id, tag, title: x.title || 'Manual', cargo: x.cargo || null, scu: x.scu ?? null, unit: 'SCU', pickup: null, from: from?.name || null, origin: from?.name || null, to: to.name, maxBox: x.maxBox || null, done: true }; continue; }
     jobs.push({ id, scu: x.scu ?? null, from, to });
-    info[id] = { mission: null, manual: x.id, tag, title: x.title || 'Manual', cargo: x.cargo || null, scu: x.scu ?? null, unit: 'SCU', pickup: null, from: from?.name || null, to: to.name, maxBox: x.maxBox || null, done: false, pickedUp: !x.from };
+    info[id] = { mission: null, manual: x.id, tag, title: x.title || 'Manual', cargo: x.cargo || null, scu: x.scu ?? null, unit: 'SCU', pickup: null, from: from?.name || null, origin: from?.name || null, to: to.name, maxBox: x.maxBox || null, done: false, pickedUp: !x.from };
   }
 
   const route = planRoute(jobs, { capacity, gates: jumpGates(wiki.places) });
