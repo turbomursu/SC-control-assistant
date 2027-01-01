@@ -66,6 +66,36 @@ print(json.dumps([[r.button_of(c) for c in (0x120, 0x12f, 0x2c0, 0x2ff, 30)], r.
     [[0, 0], [1, 1], [5, 5], [6, 6], [7, 7]], [-1, 0, 1], 2, [0, 2, 15]]);
 });
 
+test('the controller reader turns kernel events into the states the app reads', () => {
+  test.skip(!LINUX, 'the reader is for Linux');
+  // A pipe stands in for the device, and its answers to the kernel's questions are made up.
+  const script = `
+import importlib.util, os, struct, tempfile
+spec = importlib.util.spec_from_file_location('reader', 'tools/linux/hid-reader.py'); r = importlib.util.module_from_spec(spec); spec.loader.exec_module(r)
+mask = lambda codes, size: sum(1 << c for c in codes).to_bytes(size, 'little')
+def ask(self, number, size):
+    if number == 0x21: return mask([0x120, 0x121, 0x2c0], size)
+    if number == 0x23: return mask([0, 1, 0x10, 0x11], size)
+    if number == 0x02: return struct.pack('HHHH', 3, 0x4098, 0xbf05, 1)
+    if number == 0x06: return b'Test MFD' + bytes(size - 8)
+    if number == 0x18: return bytes(size)
+    return struct.pack('6i', 0, *((-1, 1) if number in (0x50, 0x51) else (0, 1000)), 0, 0, 0)
+r.Device.ask = ask
+fifo = os.path.join(tempfile.mkdtemp(), 'event0'); os.mkfifo(fifo)
+d = r.Device(fifo); w = os.open(fifo, os.O_WRONLY)
+r.emit({'t': 'devices', 'list': [dict(d.describe(), path='event0')]}); d.report()
+def send(*events): os.write(w, b''.join(r.EVENT.pack(0, 0, *e) for e in events) + r.EVENT.pack(0, 0, 0, 0, 0)); d.read()
+send((1, 0x121, 1)); send((1, 0x2c0, 1), (3, 0, 1000)); send((1, 0x121, 0), (3, 0x10, 1)); send((3, 0x10, 1))`;
+  const lines = execFileSync('python3', ['-c', script], { encoding: 'utf8' }).trim().split('\n'), rest = [0, 0, 0, 0, 0, 0];
+  expect(lines.map(l => JSON.parse(l))).toEqual([
+    { t: 'devices', list: [{ i: 0, name: 'Test MFD', vid: '4098', pid: 'bf05', usage: 4, buttons: 17, axes: [0, 1], hat: true, path: 'event0' }] },
+    { t: 's', i: 0, b: [], a: [-1, -1, ...rest], h: -1 }, { t: 's', i: 0, b: [2], a: [-1, -1, ...rest], h: -1 },
+    { t: 's', i: 0, b: [2, 17], a: [1, -1, ...rest], h: -1 }, { t: 's', i: 0, b: [17], a: [1, -1, ...rest], h: 2 }]);
+  const pressed = [], parse = makeHidParser({ 'mfd-l': '4098:bf05' }, (dev, button) => pressed.push(dev + ' ' + button));
+  for (const l of lines) parse(l);
+  expect(pressed).toEqual(['mfd-l button2', 'mfd-l button17']);
+});
+
 test('a controller that may not be read is reported', () => {
   const errors = [];
   makeHidParser({}, () => {}, () => {}, e => errors.push(e))('{"t":"error","message":"No permission"}');
