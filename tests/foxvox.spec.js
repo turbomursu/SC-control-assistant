@@ -6,6 +6,7 @@ import { values } from '../tools/ship/values.mjs';
 import { createCollision } from '../tools/ship/collision.mjs';
 
 test('the FoxVox folder: library, plugins and the files the user may change', ({}, info) => {
+  test.skip(process.platform !== 'win32', 'FoxVox runs on Windows');
   const out = info.outputPath('foxvox');
   const first = prepare(out, false);
   expect(first.waiting).toEqual([]);

@@ -1,6 +1,6 @@
 // MFD pages of the hauling planner (768×768, the button charts' look): STOPS (ordered stops) and CARGO (loading plan).
 // Bezel labels name the MFD buttons assigned in the MFD charts window; their positions come from the viewer's markers.
-import { layoutButtons, rightInset, clampSpacing, DEFAULT_SPACING } from '../mfd-charts/model.mjs';
+import { layoutButtons, rightInset, clampSpacing, DEFAULT_SPACING, MFD_FONT, MFD_FONT_FACE } from '../mfd-charts/model.mjs';
 
 const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
 export const fmtDist = km => km == null ? 'jump' : km >= 1e6 ? `${(km / 1e6).toFixed(km >= 1e7 ? 0 : 1)} Gm` : km >= 1000 ? `${(km / 1000).toFixed(km >= 1e4 ? 0 : 1)} Mm` : `${Math.round(km)} km`;
@@ -14,7 +14,7 @@ export const ACTIONS = { toggle: 'CHART', next: 'NEXT ▸', prev: '◂ PREV', pa
 function css(S, H = S, frame = true) {
   const f = n => Math.round(S / n);
   return `*{box-sizing:border-box;margin:0}html,body{width:${S}px;height:${H}px;overflow:hidden;background:#000}
-body{position:relative;font-family:"Bahnschrift","Segoe UI",Arial,sans-serif;color:#7dff8f;letter-spacing:.02em}
+${MFD_FONT_FACE}body{position:relative;font-family:${MFD_FONT};color:#7dff8f;letter-spacing:.02em}
 .bz{position:absolute;font-size:${f(46)}px;font-weight:600;color:#7dff8f;white-space:nowrap}
 .bz.top{top:${f(90)}px;transform:translateX(-50%)}.bz.bot{bottom:${f(90)}px;transform:translateX(-50%)}
 .bz.lft{left:${f(90)}px;transform:translateY(-50%)}.bz.rgt{right:${rightInset(S)}px;transform:translateY(-50%)}

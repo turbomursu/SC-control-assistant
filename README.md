@@ -16,6 +16,27 @@ Download from [Releases](https://github.com/turbomursu/SC-control-assistant/rele
 **Zip (nothing is installed):** unzip `SC-Control-Assistant-<version>.zip` somewhere you can write to, such as Documents
 (not Program Files), and double-click one of the `.cmd` files in it. `START HERE.txt` has the short version of this page.
 
+### Linux
+
+For 64-bit Intel and AMD computers. Node.js is included and root is not needed.
+
+1. Download **SC-Control-Assistant-<version>-linux-x64.tar.gz** from the releases page and unpack it.
+2. In the unpacked folder run `sh install.sh`. It asks where to install and looks for Star Citizen in the usual Wine
+   prefixes (LUG Helper, Lutris, Bottles, Heroic, Steam, `~/.wine`). If it is not found, type the folder that holds `LIVE`.
+3. Start **SC Bindings Editor**, **SC MFD Charts** or **SC Hauling Planner** from the menu, or run
+   `~/.local/bin/sc-control-assistant editor` (or `mfd`, `hauling`).
+
+- **MFD screens:** in MFD Charts choose **Open MFD-L window**, drag it onto that screen and press F11. It opens there from
+  now on. Closing all its windows ends MFD Charts. Its window has the MFD buttons and the ship page options; the cargo ship
+  and contract fixes are in the Hauling Planner window.
+- **Needed besides:** Chromium, Google Chrome, Brave or Edge for MFD Charts and the planner window; Python 3 to read the
+  MFD buttons; Tesseract and a screenshot tool (grim, spectacle, gnome-screenshot or maim) for the mobiGlas scan. The
+  installer says what is missing.
+- **MFD buttons do nothing:** run `sudo usermod -aG input $USER`, then log out and in.
+- **Not on Linux:** FoxVox (spoken alerts and voice commands), which is a Windows program.
+- **Update:** run the new `install.sh`; the `data` folder is kept. **Uninstall:** run `uninstall.sh` in the install folder
+  (`--purge` also deletes your settings).
+
 ### First use
 
 1. **Game folder:** Star Citizen is found by itself in `C:\Program Files\Roberts Space Industries\StarCitizen`. If yours is
@@ -53,7 +74,8 @@ Windows **Settings > Apps > SC Control Assistant**. It asks before deleting `dat
 **From source:** needs Node.js 22+ and a modern browser; there is no build step and no `npm install`. Use the same `.cmd`
 files, or `npm start` for the editor. Set `SC_EDITOR_PORT` to change its port. `node tools/release/build-app.mjs` builds the
 zip and the installer (with Inno Setup 6) from the committed files into `dist\control-assistant` (version from
-`package.json`).
+`package.json`); `node tools/release/build-linux.mjs`, run on Linux, builds the Linux package. From source on Linux:
+`node server.mjs --open`, `node tools/linux/mfd-window.mjs` and `node tools/hauling/app.mjs`.
 
 ## Controller viewer (main page)
 
@@ -760,7 +782,7 @@ controller-viewer tests use mocked browser gamepads, not real hardware.
 `tsconfig.json`. Nothing is compiled; the app still runs the files as they are.
 
 `.github\workflows\ci.yml` runs `npm ci`, the typecheck and the tests on a
-Windows runner (which has Edge) for every push and pull request, once the
+Windows runner (which has Edge), and the tests on Linux, for every push and pull request, once the
 repository is pushed to GitHub.
 Runtime itself has no npm dependencies.
 

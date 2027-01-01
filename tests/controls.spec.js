@@ -109,7 +109,7 @@ test('inspection page shows jsN, references persist separately, and suggestions 
   const after = await (await request.get('/api/workspace')).json();
   expect(after.revision).toBe(before.revision);
   expect(after.workspace).toEqual(before.workspace);
-  const referenceData = JSON.parse(await readFile('test-results\\workspace\\references.json', 'utf8'));
+  const referenceData = JSON.parse(await readFile('test-results/workspace/references.json', 'utf8'));
   expect(referenceData.items.some(item => item.name === 'test-reference.xml')).toBe(true);
   await page.reload();
   await expect(page.locator('#referenceList')).toContainText('test-reference.xml');

@@ -150,6 +150,9 @@ export function shortLabels(actions) {
 // The spacing is user-adjusted on the real screens (MFD charts window); it is not a measured value.
 // Room at the right screen edge, in pixels: the MFD's frame covers the last character there, so it is one character more than elsewhere.
 export const rightInset = S => Math.round(S / 90 + S / 70);
+// The MFD pages' font. The last one is for Linux: DejaVu Sans, its usual font, is much wider, so it is drawn smaller to fit.
+export const MFD_FONT = '"Bahnschrift","Segoe UI",Arial,"Liberation Sans","Noto Sans","MFD fallback",sans-serif';
+export const MFD_FONT_FACE = '@font-face{font-family:"MFD fallback";src:local("DejaVu Sans"),local("DejaVuSans");size-adjust:86%}@font-face{font-family:"MFD fallback";font-weight:700;src:local("DejaVu Sans Bold"),local("DejaVuSans-Bold");size-adjust:86%}';
 export const DEFAULT_SPACING = 0.15, MIN_SPACING = 0.08, MAX_SPACING = 0.18;
 export const clampSpacing = s => Number.isFinite(+s) ? Math.min(MAX_SPACING, Math.max(MIN_SPACING, +s)) : DEFAULT_SPACING;
 export const osbPositions = (spacing = DEFAULT_SPACING) => [-2, -1, 0, 1, 2].map(i => 0.5 + i * clampSpacing(spacing));
@@ -173,7 +176,7 @@ export function layoutButtons(slot, bound, markers, spacing = DEFAULT_SPACING) {
 function css(S) {
   const f = n => Math.round(S / n);
   return `*{box-sizing:border-box;margin:0}html,body{width:${S}px;height:${S}px;overflow:hidden;background:#000}
-body{position:relative;font-family:"Bahnschrift","Segoe UI",Arial,sans-serif;color:#7dff8f;letter-spacing:.02em}
+${MFD_FONT_FACE}body{position:relative;font-family:${MFD_FONT};color:#7dff8f;letter-spacing:.02em}
 .l{position:absolute;font-size:${f(46)}px;font-weight:600;line-height:1.2}.l div+div{margin-top:${f(256)}px}.l i{font-style:normal;font-weight:400;font-size:${f(59)}px;color:#ffd166;margin-right:4px}
 .top,.bot{text-align:center;transform:translateX(-50%);width:max-content}.top{top:${f(90)}px}.bot{bottom:${f(90)}px}
 .lft,.rgt{max-width:${Math.round(S * .32)}px;transform:translateY(-50%)}.lft{left:${f(90)}px}.rgt{right:${rightInset(S)}px;text-align:right}

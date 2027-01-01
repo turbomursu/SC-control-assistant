@@ -41,9 +41,10 @@ test('channel folders are detected (LIVE first) and their files described', () =
 });
 
 test('game folder settings are validated', () => {
+  const drive = (...parts) => path.join(path.parse(process.cwd()).root, ...parts);
   const ok = { version: 1, active: 'b', installs: [
-    { id: 'a', name: ' LIVE ', root: 'C:\\Games\\StarCitizen\\LIVE\\', profile: 'default' },
-    { id: 'b', name: 'PTU', root: 'D:\\SC\\PTU', profile: 'my profile' }] };
+    { id: 'a', name: ' LIVE ', root: drive('Games', 'StarCitizen', 'LIVE') + path.sep, profile: 'default' },
+    { id: 'b', name: 'PTU', root: drive('SC', 'PTU'), profile: 'my profile' }] };
   const valid = validGameSettings(ok);
   expect(valid.installs[0].name).toBe('LIVE');
   expect(activeInstall(valid).id).toBe('b');
@@ -53,7 +54,7 @@ test('game folder settings are validated', () => {
   bad({ installs: [] }, 'between 1 and 20');
   bad({ active: 'c' }, 'active game folder');
   bad(install({ root: 'relative\\LIVE' }), 'full path');
-  bad(install({ root: 'C:\\Games\\"LIVE"' }), 'full path');
+  bad(install({ root: drive('Games', '"LIVE"') }), 'full path');
   bad(install({ profile: '..' }), 'profile');
   bad(install({ profile: 'a\\b' }), 'profile');
   bad(install({ name: 'ptu' }), 'different name');
