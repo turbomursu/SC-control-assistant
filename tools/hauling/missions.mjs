@@ -23,10 +23,10 @@ export function parseDeliver(text) {
 // The game splits a few notification texts over two lines ('…Spaceport\n<ts> : " [192] to queue…'); join them first.
 const joinLines = log => log.replace(/\r?\n<[^>\r\n]+> (?=: ")/g, '');
 
-// Returns { [missionId]: { id, title, contract, generator, state, acceptedAt, endedAt, objectives: { [objectiveId]: {...} } } }.
+// Returns { [missionId]: { id, title, contract, type, generator, state, acceptedAt, endedAt, objectives: { [objectiveId]: {...} } } }.
 export function parseMissions(logText) {
   const missions = {};
-  const mission = id => (missions[id] ||= { id, title: null, contract: null, generator: null, state: 'active', acceptedAt: null, endedAt: null, objectives: {} });
+  const mission = id => (missions[id] ||= { id, title: null, contract: null, type: null, generator: null, state: 'active', acceptedAt: null, endedAt: null, objectives: {} });
   const objective = (m, id) => {
     const info = objectiveInfo(id);
     if (!info) return null;
@@ -35,11 +35,11 @@ export function parseMissions(logText) {
   for (const line of joinLines(logText).split(/\r?\n/)) {
     const ts = /^<([^>]+)>/.exec(line)?.[1] || null;
     let m;
-    if ((m = /Creating objective marker: missionId \[([0-9a-f-]{36})\], generator name \[([^\]]*)\], contract \[([^\]]*)\][^\n]*?objectiveId \[([^\]]+)\][^\n]*?position \[x: ([-\d.e+]+), y: ([-\d.e+]+), z: ([-\d.e+]+)\]/.exec(line))) {
+    if ((m = /Creating objective marker: missionId \[([0-9a-f-]{36})\], generator name \[([^\]]*)\], contract \[([^\]]*)\](?:, contractDefinitionId\[([0-9a-f-]{36})\])?[^\n]*?objectiveId \[([^\]]+)\][^\n]*?position \[x: ([-\d.e+]+), y: ([-\d.e+]+), z: ([-\d.e+]+)\]/.exec(line))) {
       const mi = mission(m[1]);
-      mi.generator = m[2]; mi.contract = m[3];
-      const o = objective(mi, m[4]);
-      if (o) o.pos = [+m[5], +m[6], +m[7]];
+      mi.generator = m[2]; mi.contract = m[3]; mi.type = m[4] || null;
+      const o = objective(mi, m[5]);
+      if (o) o.pos = [+m[6], +m[7], +m[8]];
     } else if ((m = /Added notification "([^"]*)" \[\d+\] to queue\.[^\n]*MissionId: \[([0-9a-f-]{36})\], ObjectiveId: \[([^\]]*)\]/.exec(line))) {
       const [, text, id, objId] = m;
       if (id === '00000000-0000-0000-0000-000000000000') continue;

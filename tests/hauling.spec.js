@@ -1,10 +1,10 @@
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
 import { parseMissions, parseDeliver, activeHauls, objectiveInfo } from '../tools/hauling/missions.mjs';
-import { makeResolver, matchName, stripWhere, BOX_FALLBACK, fixShips, findShip } from '../tools/hauling/wiki.mjs';
+import { makeResolver, matchName, stripWhere, BOX_FALLBACK, fixShips, findShip, contractLots } from '../tools/hauling/wiki.mjs';
 import { planRoute } from '../tools/hauling/route.mjs';
 import { splitBoxes, planLoading, offGridSpots } from '../tools/hauling/packing.mjs';
-import { buildHaulPlan, gridAccess } from '../tools/hauling/plan.mjs';
+import { buildHaulPlan, gridAccess, jumpGates, fillFromType } from '../tools/hauling/plan.mjs';
 import { parseScan, attachScan, objectiveTexts } from '../tools/hauling/scan.mjs';
 import { buildHaulingPage, fmtDist, contractStops, contractList, cargoCode, cargoCodes } from '../tools/hauling/page.mjs';
 import { makeHidParser } from '../tools/hauling/buttons.mjs';
@@ -469,4 +469,66 @@ test('the planner takes over the cargo ship you fly, and keeps one chosen by han
   planner.flying(flown('MISC_Fortune')); expect(ship()).toBe('rsi-zeus-cl');
   fs.writeFileSync(out + '/settings.json', '{}');
   planner.flying(flown('MISC_Fortune')); expect(ship()).toBe('misc-fortune');
+});
+
+// Two contracts as the game logs them: only the first lot of each place has a marker, the texts say just the system.
+test('lots without a marker go to the place of the marked lot before them, and each system is finished before the jump', () => {
+  const P = (id, name, system, x) => ({ id, name, system, type: 'Manmade', x, y: 0, z: 0 });
+  const places = [P('a', 'Alpha Yard', 'stanton', 1e10), P('b', 'Beta Yard', 'stanton', 5e10), P('g1', 'Pyro Gateway', 'stanton', 6e10), P('g2', 'Stanton Gateway', 'pyro', 0),
+    P('c', 'Gamma Station', 'pyro', 1e10), P('d', 'Delta Outpost', 'pyro', 9e10)];
+  expect(jumpGates(places)).toMatchObject({ stanton: { pyro: { x: 6e10 } }, pyro: { stanton: { x: 0 } } });
+  const ph = '11111111-1111-1111-1111-111111111111';
+  const lot = (kind, n, place, text = 'Pyro System', scu = 10) => [`${kind}_${ph}_${n}`, { id: `${kind}_${ph}_${n}`, kind, phase: ph, group: `${ph}_${n}`, pos: place, state: 'pending',
+    ...(kind === 'dropoff' ? { done: 0, total: scu, cargo: 'Scrap', unit: 'SCU', place: text } : { done: null, total: null, cargo: null, unit: null, place: null }) }];
+  const contract = (id, ...lots) => ({ id, title: id, contract: 'HaulCargo_Test', generator: 'x', state: 'active', acceptedAt: '2027-01-01', objectives: Object.fromEntries(lots) });
+  const missions = { direct: contract('direct', lot('pickup', 0, 'a'), lot('dropoff', 0, 'c'), lot('dropoff', 1, null), lot('dropoff', 2, null)),
+    multi: contract('multi', lot('pickup', 0, 'b'), lot('dropoff', 0, 'c'), lot('dropoff', 1, null), lot('dropoff', 2, 'd'), lot('dropoff', 3, null), lot('dropoff', 4, null, 'Beta Yard')) };
+  const plan = buildHaulPlan({ missions, wiki: { places, ships: [], commodities: [], boxes: BOX_FALLBACK, errors: [] }, resolveAll: list => list.map(id => places.find(p => p.id === id) || null) });
+  expect(Object.values(plan.jobs).map(j => j.to)).toEqual(['Gamma Station', 'Gamma Station', 'Gamma Station', 'Gamma Station', 'Gamma Station', 'Delta Outpost', 'Delta Outpost', 'Beta Yard']);
+  expect(plan.stops.map(s => s.place.name).filter((n, i, all) => n !== all[i - 1])).toEqual(['Alpha Yard', 'Beta Yard', 'Gamma Station', 'Delta Outpost']);
+  expect(plan.flags).toEqual([]);
+});
+
+test('a place known only by its system still costs the jump', () => {
+  const at = (key, system, x) => ({ key, name: key, system, pos: x == null ? null : { x, y: 0, z: 0 } });
+  const A = at('a', 'stanton', 0), B = at('b', 'stanton', 1e10), C = at('c', 'pyro', 0), unknown = at('u', 'pyro', null);
+  const { stops } = planRoute([{ id: '1', scu: 1, from: A, to: unknown }, { id: '2', scu: 1, from: B, to: C }]);
+  expect(stops.slice(0, 2).map(s => s.place.key).sort()).toEqual(['a', 'b']);
+  expect(stops.filter(s => s.legKm == null)).toHaveLength(1);
+});
+
+const order = (name, max_scu, max_container_size, min_scu = null) => ({ kind: 'Resource', name, max_scu, min_scu, max_container_size });
+test('the contract type gives the cargo the game did not log', () => {
+  expect(contractLots({ hauling_orders: [order('Iron', 1, -1), order('Scrap', 96, 16, 96), order('Cobalt', 2, 1), order('Stims', 112, 8, 80)] }))
+    .toEqual([{ cargo: 'Scrap', scu: 96, maxBox: 16 }, { cargo: 'Cobalt', scu: 2, maxBox: 1 }, { cargo: 'Stims', scu: null, maxBox: 8 }]);
+  const places = ['a', 'b', 'c', 'd'].map((id, i) => ({ id, name: ['Alpha Yard', 'Beta Yard', 'Gamma Station', 'Delta Outpost'][i], system: 'stanton', type: 'Manmade', x: (i + 1) * 1e9, y: 0, z: 0 }));
+  const ph = '22222222-2222-2222-2222-222222222222';
+  const mark = (kind, n, pos) => [`${kind}_${ph}_${n}`, { id: `${kind}_${ph}_${n}`, kind, phase: ph, group: `${ph}_${n}`, pos, state: 'active', done: null, total: null, cargo: null, unit: null, place: null }];
+  const contract = (id, acceptedAt, ...marks) => ({ id, type: id, title: id, contract: 'HaulCargo_Test', generator: 'x', state: 'active', acceptedAt, objectives: Object.fromEntries(marks) });
+  const two = contractLots({ hauling_orders: [order('Nitrogen', 12, 8), order('Organics', 6, 4), order('Nitrogen', 12, 8), order('Organics', 6, 4)] });
+  const types = { collect: { lots: two }, spread: { lots: two } };
+  const plan = missions => buildHaulPlan({ missions, types, wiki: { places, ships: [], commodities: [], boxes: BOX_FALLBACK, errors: [] }, resolveAll: l => l.map(id => places.find(p => p.id === id) || null) });
+  const lots = p => Object.values(p.jobs).map(j => [j.scu, j.cargo, j.from, j.to, j.maxBox, j.estimated].join(' ')).sort();
+  // Two pickup places, one drop-off: a drop-off per cargo, each fed by both places
+  const collect = contract('collect', 'now', mark('pickup', 0, 'a'), mark('pickup', 2, 'b'), mark('dropoff', 0, 'c'));
+  const both = plan({ collect });
+  expect(lots(both)).toEqual(['12 Nitrogen Alpha Yard Gamma Station 8 false', '12 Nitrogen Beta Yard Gamma Station 8 false', '6 Organics Alpha Yard Gamma Station 4 false', '6 Organics Beta Yard Gamma Station 4 false']);
+  expect(both.stops).toHaveLength(3); expect(both.flags).toEqual([]);
+  // One pickup place, two drop-off places
+  const marks = [mark('pickup', 0, 'a'), mark('dropoff', 0, 'c'), mark('dropoff', 2, 'd')];
+  expect(lots(plan({ spread: contract('spread', 'now', ...marks) }))).toEqual(['12 Nitrogen Alpha Yard Delta Outpost 8 false', '12 Nitrogen Alpha Yard Gamma Station 8 false', '6 Organics Alpha Yard Delta Outpost 4 false', '6 Organics Alpha Yard Gamma Station 4 false']);
+  // Accepted in an earlier session: lots the log does not show may be delivered already, so none are added
+  expect(Object.keys(plan({ spread: contract('spread', null, ...marks) }).jobs)).toHaveLength(2);
+  // A type that does not fit what the log says is left out
+  const other = contract('spread', 'now', ...marks); other.objectives[`dropoff_${ph}_0`].cargo = 'Gold';
+  expect(fillFromType(other, two)).toBe(other);
+});
+
+test('pickups of several cargos at several places all feed their drop-off, without the contract type', () => {
+  const line = (kind, n, x) => `<2027-01-01T00:00:00.000Z> Creating objective marker: missionId [33333333-3333-3333-3333-333333333333], generator name [x], contract [HaulCargo_Test], contractDefinitionId[44444444-4444-4444-4444-444444444444], objectiveId [${kind}_33333333-3333-3333-3333-333333333333_${n}], markerEntityId [1], zoneHostId [2], position [x: ${x}.0, y: 0.0, z: 0.0]`;
+  const ms = parseMissions([line('pickup', 0, 1), line('pickup', 1, 1), line('pickup', 2, 2), line('pickup', 3, 2), line('dropoff', 0, 3), line('dropoff', 1, 3)].join('\n'));
+  const [m] = Object.values(ms); expect(m.type).toBe('44444444-4444-4444-4444-444444444444');
+  const plan = buildHaulPlan({ missions: ms, wiki: { places: [], ships: [], commodities: [], boxes: BOX_FALLBACK, errors: [] }, resolveAll: l => l.map(p => p && { id: 'p' + p[0], name: 'Place ' + p[0], system: 'stanton', x: p[0], y: 0, z: 0 }) });
+  expect(Object.keys(plan.jobs).map(id => id.match(/_(\d)@.*_(\d)$/).slice(1).join('<'))).toEqual(['0<0', '0<2', '1<1', '1<3']);
+  expect(plan.stops.map(x => x.place.name)).toHaveLength(3);
 });

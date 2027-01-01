@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { parseMissions, recoverFromBackups, activeHauls } from './missions.mjs';
-import { loadWiki, makeResolver, findShip } from './wiki.mjs';
+import { loadWiki, makeResolver, findShip, loadContractTypes } from './wiki.mjs';
 import { buildHaulPlan } from './plan.mjs';
 import { buildHaulingPage, contractList, ACTIONS } from './page.mjs';
 import { parseScan, attachScan } from './scan.mjs';
@@ -60,10 +60,22 @@ export function createHauling({ app, out, render, log = (_text) => {}, buttons =
   const buttonsOf = dev => readJson(F.settings, {}).haulingButtons?.[dev] || {};
   const say = text => { message = text; messageAt = Date.now(); log(text); };
 
+  // Cargo and amounts of the contract types, for what Game.log leaves out. Loaded beside the plan, which is made again after.
+  let types = {}, typesBusy = false;
+  const asked = new Map(); // id -> when; one that could not be loaded is asked again after ten minutes
+  function learnTypes() {
+    const ids = activeHauls(missions).map(m => m.type).filter(Boolean), lacking = ids.filter(id => !types[id] && !(Date.now() - asked.get(id) < 600000));
+    if (!lacking.length || typesBusy) return;
+    typesBusy = true; for (const id of lacking) asked.set(id, Date.now());
+    loadContractTypes(DATA, ids).then(t => { types = t; typesBusy = false; if (lacking.some(id => types[id])) { planSig = null; return update(null); } })
+      .catch(e => { typesBusy = false; log('Contract types: ' + e.message); });
+  }
+
   function rebuild(logText, gameLog) {
     missions = parseMissions(logText);
     if (activeHauls(missions).length) recoverFromBackups(missions, path.dirname(gameLog), F.contracts);
-    plan = buildHaulPlan({ missions, wiki, resolveAll, overrides: withShips(readJson(F.overrides, {})), scans: readJson(F.scans, {}),
+    learnTypes();
+    plan = buildHaulPlan({ missions, wiki, types, resolveAll, overrides: withShips(readJson(F.overrides, {})), scans: readJson(F.scans, {}),
       previous: plan || readJson(F.plan, null) });
     plan.errors = wiki.errors;
     writeJson(F.plan, plan);

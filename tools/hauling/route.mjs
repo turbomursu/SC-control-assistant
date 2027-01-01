@@ -5,17 +5,21 @@
 
 const JUMP = 1e13; // metres charged between systems (positions of different systems are not comparable)
 
-export function legMetres(a, b) {
+const metres = (p, q) => (p && q ? Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z) : 0);
+
+// gates: { [system]: { [other system]: position of the jump gate to it } }, so a leg between systems counts the way to the
+// gate and on from it. A place known only by its system ("Pyro System") still costs the jump.
+export function legMetres(a, b, gates = {}) {
   if (!a || !b || a.key === b.key) return 0;
-  if (!a.pos || !b.pos) return 0;
-  if (a.system !== b.system) return JUMP;
-  return Math.hypot(a.pos.x - b.pos.x, a.pos.y - b.pos.y, a.pos.z - b.pos.z);
+  if (a.system && b.system && a.system !== b.system) return JUMP + metres(a.pos, gates[a.system]?.[b.system]) + metres(gates[b.system]?.[a.system], b.pos);
+  return metres(a.pos, b.pos);
 }
 
 // jobs: [{ id, scu (number|null), from: place|null (null = already on board), to: place }]
 // place: { key, name, system, pos: {x,y,z}|null }
 // Returns { stops: [{ place, unload: [jobId], load: [jobId], onBoard, legKm }], totalKm, flags, exact }.
-export function planRoute(jobs, { capacity = null, maxNodes = 200000 } = {}) {
+export function planRoute(jobs, { capacity = null, maxNodes = 200000, gates = {} } = {}) {
+  const leg = (a, b) => legMetres(a, b, gates);
   const flags = [];
   const cap = capacity > 0 ? capacity : Infinity;
   const size = j => (j.scu > 0 ? j.scu : 0);
@@ -55,8 +59,8 @@ export function planRoute(jobs, { capacity = null, maxNodes = 200000 } = {}) {
     let far = 0;
     for (const j of jobs) {
       if (state.delivered.has(j.id)) continue;
-      far = Math.max(far, legMetres(at, j.to));
-      if (j.from && !state.onBoard.has(j.id)) far = Math.max(far, legMetres(at, j.from));
+      far = Math.max(far, leg(at, j.to));
+      if (j.from && !state.onBoard.has(j.id)) far = Math.max(far, leg(at, j.from));
     }
     return far;
   };
@@ -69,7 +73,7 @@ export function planRoute(jobs, { capacity = null, maxNodes = 200000 } = {}) {
     if (done(state)) { if (!best || cost < best.cost) best = { cost, path: path.slice() }; return; }
     if (best && cost + (at ? remaining(state, at) : 0) >= best.cost) return;
     if (++nodes > maxNodes) { exact = false; return; }
-    const next = candidates(state).map(key => ({ key, d: legMetres(at, places.get(key)) })).sort((a, b) => a.d - b.d);
+    const next = candidates(state).map(key => ({ key, d: leg(at, places.get(key)) })).sort((a, b) => a.d - b.d);
     for (const { key, d } of next) {
       const v = visit(state, key);
       if (!v.unload.length && !v.load.length) continue;
@@ -90,7 +94,7 @@ export function planRoute(jobs, { capacity = null, maxNodes = 200000 } = {}) {
     for (const key of keys) {
       const v = visit(state, key);
       if (!v.unload.length && !v.load.length) return null;
-      const d = legMetres(at, places.get(key));
+      const d = leg(at, places.get(key));
       steps.push({ key, unload: v.unload, load: v.load, d });
       cost += d; state = v; at = places.get(key);
     }

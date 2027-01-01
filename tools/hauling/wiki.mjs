@@ -87,6 +87,24 @@ const loadShips = async () => (await allPages('vehicles', { 'filter[cargo_capaci
   .filter(v => v.grids.length)
   .sort((a, b) => a.name.localeCompare(b.name));
 
+/** The lots of a contract type: [{ cargo, scu (null when the game picks it at random), maxBox }], in the game's lot order. */
+export function contractLots(mission) {
+  return (mission?.hauling_orders || []).filter(o => o.kind === 'Resource' && o.max_scu > 0 && o.max_container_size > 0) // size -1: a placeholder, not cargo
+    .map(o => ({ cargo: o.name, scu: o.min_scu == null || o.min_scu === o.max_scu ? o.max_scu : null, maxBox: o.max_container_size }));
+}
+/** Contract types by the id in Game.log, kept in contract-types.json. Returns only the ones known; a failed one is asked again later. */
+export async function loadContractTypes(dir, ids) {
+  const file = path.join(dir, 'contract-types.json');
+  let known = {};
+  try { known = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { /* none yet */ }
+  const wanted = [...new Set(ids)].filter(id => !(Date.now() - Date.parse(known[id]?.fetched) < WEEK)).slice(0, 20);
+  await Promise.all(wanted.map(async id => {
+    try { const { data } = await getJson(`${API}/missions/${id}`); known[id] = { fetched: new Date().toISOString(), name: data.debug_name, lots: contractLots(data) }; } catch { /* offline or not listed */ }
+  }));
+  if (wanted.some(id => known[id])) { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(file, JSON.stringify(known, null, 1)); }
+  return known;
+}
+
 const loadCommodities = async () => [...new Set((await allPages('commodities')).map(c => c.name).filter(Boolean))].sort();
 
 async function loadBoxes() {

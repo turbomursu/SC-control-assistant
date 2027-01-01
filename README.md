@@ -294,6 +294,10 @@ its button chart.
   for a week, so the first start needs internet). Pickups have no name in the
   log; their marker position is matched to the nearest known station, city or
   outpost in the planet's, moon's or Lagrange point's frame.
+- **Missing cargo and amounts:** when `Game.log` does not say what a contract carries, it is looked up by the contract
+  type's id in the same API (kept in `data\hauling\contract-types.json`), with the biggest box size of each cargo. Where
+  the game picks the amount at random it stays **? SCU** until you scan or enter it. The game marks only the first lot of
+  each place, so lots without a marker belong to the marked one before them.
 - **Ships and cargo grids** come from the same API (`cargo_grids`: cells of
   1.25 m, the largest box each grid takes, and whether the grid is external).
   Choose your ship in the tab. The API has no door data and no grid positions,

@@ -26,9 +26,44 @@ export function gridAccess(grid, chosen) {
 }
 
 const isSystemName = s => /^\s*\w+ System\s*$/i.test(s || '');
+const systemOf = s => (isSystemName(s) ? s.trim().split(/\s+/)[0].toLowerCase() : null);
+const lotNo = x => +x.id.split('_')[2];
+// The game marks only the first lot of each place: lots 0* 1 2 3* 4 5 are three for the first place and three for the
+// second. So a lot without a marker belongs with the nearest marked one before it.
+export const markedLot = (lot, all) => lot.pos ? lot : all.filter(x => x.kind === lot.kind && x.phase === lot.phase && x.pos && lotNo(x) < lotNo(lot))
+  .sort((a, b) => lotNo(b) - lotNo(a))[0] || null;
+
+// Fills in what the game did not log, from the contract type (wiki.mjs contractLots). Lot n of the type is pickup n; with one
+// pickup place it is drop-off n too, with several pickup places the drop-offs are one per cargo. Returns the mission with
+// lots: [{ cargo, scu, maxBox, drop }], or as it was when the type does not fit it.
+export function fillFromType(m, lots) {
+  const all = Object.values(m.objectives), phases = new Set(all.map(x => x.phase));
+  if (!lots?.length || phases.size !== 1) return m;
+  const phase = [...phases][0], many = all.filter(x => x.kind === 'pickup' && x.pos).length > 1, cargos = [...new Set(lots.map(l => l.cargo))];
+  const mine = lots.map((l, i) => ({ ...l, drop: many ? cargos.indexOf(l.cargo) : i })), count = many ? cargos.length : lots.length;
+  const of = n => mine.filter(l => l.drop === n), drops = all.filter(x => x.kind === 'dropoff');
+  if (drops.some(d => lotNo(d) >= count || (d.cargo && norm(d.cargo) !== norm(of(lotNo(d))[0].cargo))) || all.some(x => x.kind === 'pickup' && lotNo(x) >= lots.length)) return m;
+  const objectives = { ...m.objectives };
+  for (let n = 0; n < count; n++) {
+    const id = `dropoff_${phase}_${n}`, old = objectives[id];
+    // A lot the log does not have is added only for a contract accepted in this log: of an older one it may be delivered.
+    if (!old && !m.acceptedAt) continue;
+    const scu = of(n).every(l => l.scu != null) ? of(n).reduce((t, l) => t + l.scu, 0) : null;
+    objectives[id] = { id, kind: 'dropoff', phase, group: `${phase}_${n}`, pos: null, state: 'pending', done: null, place: null, ...old,
+      total: old?.total ?? scu, cargo: old?.cargo || of(n)[0].cargo, unit: old?.unit || 'SCU' };
+  }
+  return { ...m, objectives, lots: mine };
+}
+
+/** Jump gates from the map data: { stanton: { pyro: {x,y,z} }, … } */
+export function jumpGates(places) {
+  const gates = {};
+  for (const p of places) { const to = /^(\w+) Gateway$/.exec(p.name || '')?.[1].toLowerCase(); if (to && p.system) (gates[p.system] ||= {})[to] = { x: p.x, y: p.y, z: p.z }; }
+  return gates;
+}
 
 // previous: the last plan, for where cargo already on board was put.
-export function buildHaulPlan({ missions, wiki, resolveAll, overrides = {}, scans = {}, previous = null }) {
+export function buildHaulPlan({ missions, wiki, resolveAll, overrides = {}, scans = {}, previous = null, types = {} }) {
   const o = { ...EMPTY_OVERRIDES, ...overrides };
   const found = o.ship ? wiki.ships.find(s => s.slug === o.ship) || null : null;
   const grids = found ? found.grids.map((g, i) => ({ ...g, access: gridAccess(g, o.access?.[found.slug]?.[i]) })) : [];
@@ -40,7 +75,7 @@ export function buildHaulPlan({ missions, wiki, resolveAll, overrides = {}, scan
   const ship = found && { ...found, offGrid, overloadable, grids };
   const capacity = ship ? ship.capacity + (offGrid?.scu || 0) : o.capacity > 0 ? +o.capacity : null;
   const hidden = new Set(o.hidden), done = new Set(o.done);
-  const contracts = activeHauls(missions).filter(m => !hidden.has(m.id));
+  const contracts = activeHauls(missions).filter(m => !hidden.has(m.id)).map(m => fillFromType(m, types[m.type]?.lots));
 
   // Objective ids repeat across contracts made from the same template, so jobs and fixes use "<missionId>/<objectiveId>".
   const key = (m, x) => `${m.id}/${x.id}`;
@@ -64,16 +99,20 @@ export function buildHaulPlan({ missions, wiki, resolveAll, overrides = {}, scan
     const full = p && DESIGNATOR.test(p.name) && name && !DESIGNATOR.test(name) && matchName(name, [p.name.replace(DESIGNATOR, '')], { min: 0.6 });
     const label = full ? p.name : name && !isSystemName(name) ? name : p?.name || name || (unknownKey ? 'Unknown place' : '?');
     const placeKey = p ? p.id : name && !isSystemName(name) ? 'name:' + norm(label) : 'unknown:' + unknownKey;
-    return { key: placeKey, name: label, system: p?.system || null, body: p?.frame || null, pos: p ? { x: p.x, y: p.y, z: p.z } : null, known: !!p };
+    return { key: placeKey, name: label, system: p?.system || systemOf(name), body: p?.frame || null, pos: p ? { x: p.x, y: p.y, z: p.z } : null, known: !!p };
   };
   // Pickups of one contract phase share a place; only one of them may carry a marker.
   const markedPickup = (m, objective) => !objective.pos && objective.kind === 'pickup'
-    ? Object.values(m.objectives).find(x => x.kind === 'pickup' && x.phase === objective.phase && x.pos) || objective : objective;
+    ? markedLot(objective, Object.values(m.objectives)) || Object.values(m.objectives).find(x => x.kind === 'pickup' && x.phase === objective.phase && x.pos) || objective : objective;
   // own = the pickup has several siblings at other places (multi-pickup contract): never borrow another pickup's marker.
   const placeFor = (m, objective, text, { fixKey = null, own = false } = {}) => {
     const k = key(m, objective), forced = (fixKey && o.places[fixKey]) || o.places[k];
     if (forced) return makePlace(forced, byName(forced));
-    const r = resolved.get(key(m, own ? objective : markedPickup(m, objective)));
+    const marked = resolved.get(key(m, own && text ? objective : markedPickup(m, objective)));
+    // No marker of its own: the place of the marked lot before it, unless the text names another place.
+    const first = !marked && objective.kind === 'dropoff' ? markedLot(objective, Object.values(m.objectives)) : null;
+    const said = first && !isSystemName(text) ? byName(text) : null, lead = first && resolved.get(key(m, first));
+    const r = marked || (lead && (!text || isSystemName(text) || said?.id === lead.id || norm(text) === norm(first.place)) ? lead : null);
     if (r) return makePlace(text && !isSystemName(text) ? text : r.name, r);
     return makePlace(text, byName(text), k);
   };
@@ -87,7 +126,7 @@ export function buildHaulPlan({ missions, wiki, resolveAll, overrides = {}, scan
     const tag = contractTags[m.id] = nextTag();
     const scan = scans[m.id];
     const all = Object.values(m.objectives);
-    const pickups = all.filter(x => x.kind === 'pickup').sort((a, b) => a.id.localeCompare(b.id));
+    const pickups = all.filter(x => x.kind === 'pickup').sort((a, b) => a.id.localeCompare(b.id, 'en', { numeric: true }));
     const drops = all.filter(x => x.kind === 'dropoff').sort((a, b) => a.id.localeCompare(b.id, 'en', { numeric: true }));
     // Scanned deliveries are matched to drop-offs, completed ones too (so theirs is not handed to another): by place
     // name first, then by position (the mobiGlas lists them in objective order); each is used once.
@@ -116,17 +155,25 @@ export function buildHaulPlan({ missions, wiki, resolveAll, overrides = {}, scan
       // Pickups feeding this drop-off: every pickup of the phase when the phase has one drop-off (several pickups → one
       // drop-off); otherwise the pickup of the same group, or the phase's marked pickup that groups without their own share.
       const phasePickups = pickups.filter(x => x.phase === d.phase);
-      const multi = phasePickups.length > 1 && drops.filter(x => x.phase === d.phase).length === 1;
-      const feeders = multi ? phasePickups
-        : [pickups.find(x => x.group === d.group) || pickups.find(x => x.phase === d.phase && x.pos) || null];
+      // More pickups than drop-offs: pickups 0 and 3 of six both feed drop-off 0 of three, and so on.
+      const phaseDrops = drops.filter(x => x.phase === d.phase).length;
+      // With the contract type known, its lots say which pickup place has what.
+      const typed = m.lots && phasePickups.filter(x => x.pos).length > 1 ? m.lots.flatMap((l, i) => {
+        const p = l.drop === lotNo(d) && (phasePickups.find(x => lotNo(x) === i) || markedLot({ id: `pickup_${d.phase}_${i}`, kind: 'pickup', phase: d.phase, pos: null }, pickups));
+        return p ? [{ p, scu: l.scu }] : [];
+      }) : null;
+      const multi = typed ? typed.length > 1 : phasePickups.length > phaseDrops && phasePickups.length % phaseDrops === 0;
+      const feeders = typed?.length ? typed.map(x => x.p) : multi ? phasePickups.filter((_, i) => i % phaseDrops === drops.filter(x => x.phase === d.phase).indexOf(d))
+        : [pickups.find(x => x.group === d.group) || markedLot({ ...d, kind: 'pickup', pos: null }, pickups) || pickups.find(x => x.phase === d.phase && x.pos) || null];
       const s = takeScan(d);
       const dropKey = key(m, d);
       const total = d.total ?? s?.total ?? null, delivered = d.total != null ? d.done || 0 : s?.done || 0;
-      const cargo0 = d.cargo || s?.cargo || null;
+      const cargo0 = d.cargo || s?.cargo || null, lotBox = m.lots?.find(l => l.drop === lotNo(d))?.maxBox;
       // The game does not say how much each pickup hands out: share the total evenly (fixable per lot in the window),
       // and count what was already delivered against pickups that are done.
       const n = feeders.length;
-      const shares = feeders.map((_, i) => total == null ? null : Math.floor(total / n) + (i < total % n ? 1 : 0));
+      const exactShares = multi && typed?.every(x => x.scu != null) && typed.reduce((t, x) => t + x.scu, 0) === total;
+      const shares = feeders.map((_, i) => exactShares ? typed[i].scu : total == null ? null : Math.floor(total / n) + (i < total % n ? 1 : 0));
       let credit = delivered;
       feeders.forEach((p, i) => {
         const id = multi ? `${dropKey}@${p.id}` : dropKey, pickupId = p ? key(m, p) : null;
@@ -140,7 +187,7 @@ export function buildHaulPlan({ missions, wiki, resolveAll, overrides = {}, scan
         const to = placeFor(m, d, d.place || s?.to, { fixKey: id });
         const from = pickedUp ? null : placeFor(m, p, c?.from || s?.from, { own: multi });
         if (!done.has(id)) jobs.push({ id, scu, from, to });
-        info[id] = { mission: m.id, tag, title: m.title || scan?.title || m.contract, cargo, scu, unit: d.unit || s?.unit || 'SCU', pickup: pickupId, from: from?.name || (multi ? c?.from || null : null), to: to.name, maxBox: scan?.maxBox || null, scanned: !!s, estimated: multi && amount.scu == null && scu != null, pickups: n, done: done.has(id), pickedUp };
+        info[id] = { mission: m.id, tag, title: m.title || scan?.title || m.contract, cargo, scu, unit: d.unit || s?.unit || 'SCU', pickup: pickupId, from: from?.name || (multi ? c?.from || null : null), to: to.name, maxBox: scan?.maxBox || lotBox || null, scanned: !!s, estimated: multi && !exactShares && amount.scu == null && scu != null, pickups: n, done: done.has(id), pickedUp };
       });
     });
   }
@@ -154,7 +201,7 @@ export function buildHaulPlan({ missions, wiki, resolveAll, overrides = {}, scan
     info[id] = { mission: null, manual: x.id, tag, title: x.title || 'Manual', cargo: x.cargo || null, scu: x.scu ?? null, unit: 'SCU', pickup: null, from: from?.name || null, to: to.name, maxBox: x.maxBox || null, done: false, pickedUp: !x.from };
   }
 
-  const route = planRoute(jobs, { capacity });
+  const route = planRoute(jobs, { capacity, gates: jumpGates(wiki.places) });
   // Each lot's boxes in the previous plan (the first stop that has them), for the same ship.
   const aboard = {};
   if (ship && previous?.ship?.slug === ship.slug) for (const L of previous.loading || []) {
