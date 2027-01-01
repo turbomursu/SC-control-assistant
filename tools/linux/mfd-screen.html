@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>MFD</title>
+<style>
+html,body{margin:0;height:100%;background:#000;overflow:hidden;color:#3f7a49;font:16px system-ui,sans-serif}
+/* The page is square, at the bottom of a portrait screen, as the MFD frame covers that part. */
+#page{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;object-position:bottom}
+#wait,#tip{position:absolute;left:0;right:0;text-align:center}#wait{top:45%}
+#tip{top:0;padding:10px;background:#06200c;color:#b7f5c0;font-size:14px}body.full #tip{display:none}body.full{cursor:none}
+</style></head><body>
+<div id="wait">Waiting for the first image…</div><img id="page" alt="" hidden>
+<div id="tip">Drag this window onto the MFD screen and press F11. It opens there from now on.</div>
+<script>
+const mfd = new URLSearchParams(location.search).get('mfd') === 'R' ? 'R' : 'L', $ = id => document.getElementById(id);
+document.title = mfd === 'L' ? 'MFD LEFT' : 'MFD RIGHT';
+let busy = false, next = '';
+// The new image is loaded before the old one goes, so the screen never blinks.
+async function load(stamp) {
+  if (busy) { next = stamp; return; }
+  busy = true;
+  const image = new Image(); image.src = `/image?mfd=${mfd}&t=${encodeURIComponent(stamp)}`;
+  try { await image.decode(); $('page').src = image.src; $('page').hidden = false; $('wait').hidden = true; } catch { /* not drawn yet */ }
+  busy = false; if (next) { const s = next; next = ''; load(s); }
+}
+new EventSource('/events').onmessage = e => { const m = JSON.parse(e.data); if (m.mfd === mfd) load(m.stamp); };
+let placed = false;
+function look() {
+  const full = innerWidth >= screen.width && innerHeight >= screen.height;
+  document.body.classList.toggle('full', full);
+  if (full && !placed) fetch('/act', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ type: 'placed', mfd, x: Math.round(screenX), y: Math.round(screenY) }) }).catch(() => {});
+  placed = full;
+}
+addEventListener('resize', () => setTimeout(look, 300)); setTimeout(look, 1500);
+</script></body></html>

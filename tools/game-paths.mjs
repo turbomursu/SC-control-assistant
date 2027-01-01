@@ -5,10 +5,39 @@
 //   root     the channel folder that holds Game.log and user\client\0 (e.g. ...\StarCitizen\LIVE)
 //   profile  the SC profile folder under user\client\0\Profiles (normally "default")
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
 // Where the RSI launcher installs channels. SC_EDITOR_LIBRARY points detection elsewhere (e.g. another drive or tests).
-export const DEFAULT_LIBRARY = process.env.SC_EDITOR_LIBRARY || String.raw`C:\Program Files\Roberts Space Industries\StarCitizen`;
+// On Linux the game runs under Wine, so the library is inside a Wine prefix (drive_c/...).
+const WIN = process.platform === 'win32', RSI = ['Program Files', 'Roberts Space Industries', 'StarCitizen'];
+const LUG = path.join(os.homedir(), 'Games', 'star-citizen', 'drive_c', ...RSI); // where LUG Helper and Lutris put it
+const names = dir => { try { return fs.readdirSync(dir); } catch { return []; } };
+const text = file => { try { return fs.readFileSync(file, 'utf8').trim(); } catch { return ''; } };
+/** Joins a path inside the game folder. Linux tells upper and lower case apart and the game does not, so there each part is looked up in any case. */
+export function inGame(root, ...parts) {
+  if (WIN) return path.join(root, ...parts);
+  return parts.reduce((dir, part) => {
+    const exact = path.join(dir, part);
+    return fs.existsSync(exact) ? exact : path.join(dir, names(dir).find(name => name.toLowerCase() === part.toLowerCase()) ?? part);
+  }, root);
+}
+/** Library folders in the usual Wine prefixes: LUG Helper, Lutris, Bottles, Heroic, Steam and plain Wine. */
+export function linuxLibraries(home = os.homedir()) {
+  const each = dir => names(dir).map(name => path.join(dir, name)), lug = path.join(process.env.XDG_CONFIG_HOME || path.join(home, '.config'), 'starcitizen-lug');
+  const steam = ['.local/share/Steam', '.steam/steam', '.var/app/com.valvesoftware.Steam/.local/share/Steam'].map(d => path.join(home, d));
+  const prefixes = [text(path.join(lug, 'winedir.conf')), process.env.WINEPREFIX, path.join(home, 'Games', 'star-citizen'), ...each(path.join(home, 'Games')),
+    ...each(path.join(home, 'Games/Heroic/Prefixes/default')), path.join(home, '.wine'), ...each(path.join(home, '.local/share/bottles/bottles')),
+    ...each(path.join(home, '.var/app/com.usebottles.bottles/data/bottles/bottles')), ...steam.flatMap(s => each(path.join(s, 'steamapps/compatdata')).map(d => path.join(d, 'pfx')))].filter(Boolean);
+  const real = new Map(); // one folder can be reached in several ways (links)
+  for (const dir of [text(path.join(lug, 'gamedir.conf')), ...prefixes.map(p => inGame(p, 'drive_c', ...RSI))].filter(Boolean)) {
+    try { const key = fs.realpathSync(dir); if (!real.has(key)) real.set(key, dir); } catch { /* not there */ }
+  }
+  return [...real.values()];
+}
+export const DEFAULT_LIBRARY = process.env.SC_EDITOR_LIBRARY || (WIN ? path.win32.join('C:\\', ...RSI) : LUG);
+/** A full game folder path for messages. */
+export const EXAMPLE_ROOT = path.join(WIN ? path.win32.join('C:\\', ...RSI) : LUG, 'LIVE');
 const CHANNEL_ORDER = ['LIVE', 'PTU', 'EPTU', 'HOTFIX', 'TECH-PREVIEW'];
 const idPattern = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const profilePattern = /^[A-Za-z0-9_][A-Za-z0-9_ .-]{0,59}$/;
@@ -24,30 +53,42 @@ export const samePath = (a, b) => {
 
 /** Files the app reads for one install. `mappings` overrides the exported-layouts folder (SC_EDITOR_MAPPINGS). */
 export function gamePaths(install, { mappings = '' } = {}) {
-  const client = path.join(install.root, 'user', 'client', '0');
+  const client = inGame(install.root, 'user', 'client', '0');
   return {
     root: install.root,
-    profilesDir: path.join(client, 'Profiles'),
-    actionmaps: path.join(client, 'Profiles', install.profile, 'actionmaps.xml'),
-    mappingsDir: mappings || path.join(client, 'controls', 'mappings'),
-    gameLog: path.join(install.root, 'Game.log'),
-    buildManifest: path.join(install.root, 'build_manifest.id')
+    profilesDir: inGame(client, 'Profiles'),
+    actionmaps: inGame(client, 'Profiles', install.profile, 'actionmaps.xml'),
+    mappingsDir: mappings || inGame(client, 'controls', 'mappings'),
+    gameLog: inGame(install.root, 'Game.log'),
+    buildManifest: inGame(install.root, 'build_manifest.id')
   };
 }
 
 export function looksLikeGame(dir) {
-  return ['Game.log', 'build_manifest.id', path.join('user', 'client', '0'), path.join('Bin64', 'StarCitizen.exe')]
-    .some(entry => fs.existsSync(path.join(dir, entry)));
+  return [['Game.log'], ['build_manifest.id'], ['user', 'client', '0'], ['Bin64', 'StarCitizen.exe']]
+    .some(entry => fs.existsSync(inGame(dir, ...entry)));
 }
 
 /** Channel folders under a launcher library folder, LIVE first. */
-export function detectInstalls(library = DEFAULT_LIBRARY) {
-  let names;
-  try { names = fs.readdirSync(library, { withFileTypes: true }).filter(entry => entry.isDirectory()).map(entry => entry.name); }
+function detectIn(library) {
+  let folders;
+  try { folders = fs.readdirSync(library, { withFileTypes: true }).filter(entry => entry.isDirectory()).map(entry => entry.name); }
   catch { return []; }
-  return names.filter(name => looksLikeGame(path.join(library, name)))
+  return folders.filter(name => looksLikeGame(path.join(library, name)))
     .sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))
     .map(name => ({ id: slug(name), name, root: path.join(library, name), profile: 'default' }));
+}
+
+/** The same for one library, or by default for the usual one (on Linux: every one found). Ids and names are kept unique. */
+export function detectInstalls(library = '') {
+  const found = library || WIN || process.env.SC_EDITOR_LIBRARY ? detectIn(library || DEFAULT_LIBRARY) : linuxLibraries().flatMap(detectIn).sort((a, b) => rank(a.name) - rank(b.name));
+  const used = new Set();
+  return found.map(item => {
+    let n = 1, name = item.name;
+    while (used.has(name.toLowerCase())) name = `${item.name} (${++n})`;
+    used.add(name.toLowerCase());
+    return n > 1 ? { ...item, name, id: `${item.id.slice(0, 36)}-${n}` } : item;
+  });
 }
 
 /** Used until the user saves game folders: the detected channels, or the standard LIVE folder. */
@@ -68,7 +109,7 @@ export function validGameSettings(value) {
     if (typeof id !== 'string' || !idPattern.test(id)) fail(`${where} has an invalid id.`);
     if (typeof name !== 'string' || !name.trim() || name.trim().length > 60 || /[\u0000-\u001f]/.test(name)) fail(`${where} needs a name of up to 60 characters.`);
     if (typeof root !== 'string' || !root.trim() || root.length > 400 || badPathCharacters.test(root) || !path.isAbsolute(root.trim())) {
-      fail(`"${name}": the folder must be a full path, such as C:\\Program Files\\Roberts Space Industries\\StarCitizen\\LIVE.`);
+      fail(`"${name}": the folder must be a full path, such as ${EXAMPLE_ROOT}.`);
     }
     if (typeof profile !== 'string' || !profilePattern.test(profile) || profile.includes('..')) fail(`"${name}": invalid SC profile name.`);
     return { id, name: name.trim(), root: path.normalize(root.trim()), profile };

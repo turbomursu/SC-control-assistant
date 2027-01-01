@@ -5,19 +5,19 @@
 // the planner's files in <home>/hauling.
 // For tests: --data <dir> (instead of <home>/hauling) and --game-log <file> (instead of the active game folder's).
 // Keeps the plan current from the active game folder's Game.log like the MFD charts watcher, and serves the window
-// (tools/hauling/app.html) on 127.0.0.1 only. The window is a Microsoft Edge app window with its own profile in
+// (tools/hauling/app.html) on 127.0.0.1 only. The window is a Microsoft Edge app window (on Linux: Chromium or another browser like it) with its own profile in
 // data/hauling/window; the program ends when the window is closed. Reads and writes the same files as the MFD charts
 // window (data/hauling/overrides.json, ship-settings.json, scans.json), so both can run at once. Never writes to the game.
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { createHauling } from './hauling.mjs';
 import { buildHaulingPage } from './page.mjs';
 import { applyFix, shipSettings, saveShipSettings } from './fixes.mjs';
-import { loadGameSettings, activeInstall, gamePaths, defaultSettings, detectInstalls, looksLikeGame, validGameSettings, samePath, slug, settingsFile } from '../game-paths.mjs';
+import { WIN, openAppWindow, openUrl } from '../platform.mjs';
+import { EXAMPLE_ROOT, loadGameSettings, activeInstall, gamePaths, defaultSettings, detectInstalls, looksLikeGame, validGameSettings, samePath, slug, settingsFile } from '../game-paths.mjs';
 
 const APP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const arg = (name, def) => { const i = process.argv.indexOf('--' + name); return i > 0 && process.argv[i + 1] ? process.argv[i + 1] : def; };
@@ -34,12 +34,11 @@ fs.mkdirSync(OUT, { recursive: true });
 const log = text => { const line = `${new Date().toLocaleTimeString()} ${text}`; console.log(line); try { fs.appendFileSync(F.log, line + '\n'); } catch { } };
 try { if (fs.statSync(F.log).size > 1 << 20) fs.rmSync(F.log); } catch { }
 
-const EDGE = ['C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe', 'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe'].find(p => fs.existsSync(p));
 function openWindow(url) {
   if (NO_WINDOW) return null;
-  if (!EDGE) { spawn('cmd.exe', ['/c', 'start', '', url], { detached: true, stdio: 'ignore', windowsHide: true }).unref(); return null; }
-  return spawn(EDGE, [`--app=${url}`, `--user-data-dir=${path.join(DATA, 'window')}`, '--no-first-run', '--no-default-browser-check', '--window-size=1500,920'],
-    { stdio: 'ignore', windowsHide: false });
+  const window = openAppWindow(url, path.join(DATA, 'window'), ['--window-size=1500,920']);
+  if (!window) openUrl(url, e => log(`Open ${url} in your browser (${e.message}).`));
+  return window;
 }
 
 // One planner at a time: a second start opens another window on the running one.
@@ -66,7 +65,7 @@ function gameState() {
 // Makes a folder the active game folder (adding it to the list when new); keeps the others for the editor.
 function chooseGameFolder(root) {
   root = String(root || '').trim().replace(/^"|"$/g, '');
-  if (!root || !path.isAbsolute(root)) throw new Error('Give the full path of the game folder, such as C:\\Program Files\\Roberts Space Industries\\StarCitizen\\LIVE.');
+  if (!root || !path.isAbsolute(root)) throw new Error(`Give the full path of the game folder, such as ${EXAMPLE_ROOT}.`);
   if (!looksLikeGame(root)) throw new Error(`No Star Citizen game files in ${root}. Choose the channel folder (LIVE, PTU…) that holds Game.log.`);
   let saved = null;
   try { saved = loadGameSettings(HOME); } catch { }
@@ -141,7 +140,7 @@ const server = http.createServer(async (req, res) => {
     // Only this window: the local address, and the launch token on every request but the page itself.
     if (req.headers.host !== `127.0.0.1:${port}`) return send(res, 403, { error: 'Forbidden' });
     if (url.pathname === '/' && req.method === 'GET') {
-      if (url.searchParams.get('t') !== TOKEN) return send(res, 403, 'Open SC Hauling Planner from its shortcut (or Hauling Planner.cmd).', 'text/plain; charset=utf-8');
+      if (url.searchParams.get('t') !== TOKEN) return send(res, 403, `Open SC Hauling Planner from its shortcut ${WIN ? '(or Hauling Planner.cmd)' : 'in the menu'}.`, 'text/plain; charset=utf-8');
       return send(res, 200, fs.readFileSync(path.join(APP, 'tools', 'hauling', 'app.html'), 'utf8'), 'text/html; charset=utf-8');
     }
     // The window closing (or reloading): sent as a beacon, which carries no headers, so the token is in the query.

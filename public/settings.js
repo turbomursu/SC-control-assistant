@@ -78,7 +78,7 @@ function render() {
     const fields = el('div', 'install-fields');
     const rootLabel = el('label', '', 'Game folder (holds Game.log and user\\client\\0)');
     const root = el('input', 'root'); root.value = item.root; root.spellcheck = false; root.maxLength = 400;
-    root.placeholder = 'C:\\Program Files\\Roberts Space Industries\\StarCitizen\\LIVE';
+    root.placeholder = /Linux/.test(navigator.platform) ? '/home/you/Games/star-citizen/drive_c/Program Files/Roberts Space Industries/StarCitizen/LIVE' : 'C:\\Program Files\\Roberts Space Industries\\StarCitizen\\LIVE';
     root.addEventListener('input', () => { item.root = root.value; updateStatus(); });
     root.addEventListener('change', () => card.querySelector('.checks').replaceWith(checksFor(item)));
     rootLabel.append(root);

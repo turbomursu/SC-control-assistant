@@ -2,6 +2,7 @@
 // zone's frame) and, when the game printed them, the "Deliver d/t SCU of <cargo> to <place>" objective texts.
 import fs from 'node:fs';
 import path from 'node:path';
+import { inGame } from '../game-paths.mjs';
 
 const OBJ_ID = /^(pickup|dropoff)_([0-9a-f-]{36})_(\d+)(?:_(\d+))?$/;
 // "Deliver 0/21 SCU of Construction Materials to Everus Harbor above Hurston" or "Deliver 0/4 Cargo Boxes to X".
@@ -88,7 +89,7 @@ export function recoverFromBackups(missions, logDir, cacheFile, { maxFiles = 40 
   const lacking = activeHauls(missions).filter(m => !m.title || Object.values(m.objectives).some(o => o.kind === 'dropoff' && o.total == null));
   const todo = lacking.filter(m => !cache[m.id]);
   if (todo.length) {
-    const dir = path.join(logDir, 'logbackups');
+    const dir = inGame(logDir, 'logbackups');
     let files = [];
     try { files = fs.readdirSync(dir).filter(f => /^Game.*\.log$/i.test(f)).map(f => path.join(dir, f)).sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs).slice(0, maxFiles); } catch { }
     for (const m of todo) cache[m.id] = { title: null, objectives: {} };

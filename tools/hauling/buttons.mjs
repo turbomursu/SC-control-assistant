@@ -1,11 +1,11 @@
-// Watches the MFDs' buttons for the hauling planner through the app's read-only HID reader (tools/hid-reader.ps1).
+// Watches the MFDs' buttons for the hauling planner through the app's read-only HID reader (tools/hid-reader.ps1, on Linux tools/linux/hid-reader.py).
 // Only button presses of the two MFDs (matched by USB VID:PID from public/devices/mfd-*.json) are reported.
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawnHidReader } from '../platform.mjs';
 
 // HID button usage N is the game's buttonN.
-export function makeHidParser(usbByDev, onPress, onDevices = (_list) => {}) {
+export function makeHidParser(usbByDev, onPress, onDevices = (_list) => {}, onError = (_message) => {}) {
   const devOf = new Map(), down = new Map();
   let listedAt = 0;
   return (line, now = Date.now()) => {
@@ -19,7 +19,8 @@ export function makeHidParser(usbByDev, onPress, onDevices = (_list) => {}) {
         if (dev) devOf.set(d.i, dev);
       }
       onDevices([...new Set(devOf.values())]);
-    } else if (m.t === 's' && devOf.has(m.i)) {
+    } else if (m.t === 'error') onError(String(m.message));
+    else if (m.t === 's' && devOf.has(m.i)) {
       const pressed = new Set(m.b || []), before = down.get(m.i);
       down.set(m.i, pressed);
       // Interfaces report their state when opened; a quiet one first reports on its first press (like the viewer).
@@ -30,17 +31,15 @@ export function makeHidParser(usbByDev, onPress, onDevices = (_list) => {}) {
 }
 
 export function startButtons(appDir, onPress, { onDevices = (_list) => {}, onError = (_message) => {} } = {}) {
-  if (process.platform !== 'win32') { onError('MFD buttons need Windows.'); return { stop() {} }; }
   const usbByDev = {};
   for (const dev of ['mfd-l', 'mfd-r']) {
     try { usbByDev[dev] = JSON.parse(fs.readFileSync(path.join(appDir, 'public', 'devices', dev + '.json'), 'utf8')).usb.toLowerCase(); } catch {}
   }
-  const parse = makeHidParser(usbByDev, onPress, onDevices);
+  const parse = makeHidParser(usbByDev, onPress, onDevices, onError);
   let child = null, stopped = false, restarts = 0;
   const start = () => {
     if (stopped) return;
-    child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(appDir, 'tools', 'hid-reader.ps1')],
-      { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+    child = spawnHidReader(appDir);
     let buffer = '', stderr = '';
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', chunk => {

@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>MFD Charts</title><link rel="icon" href="data:,">
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}
+body{margin:0;padding:16px 20px;background:#0b110d;color:#cfe8d4;font:14px/1.45 system-ui,sans-serif}
+h1{font-size:20px;margin:0}h2{font-size:15px;margin:0 0 8px;color:#7dff8f}
+header{display:flex;gap:16px;align-items:baseline;flex-wrap:wrap}#status{color:#8fb898}.bad{color:#ff8fab}
+section{margin-top:16px;padding:14px;border:1px solid #1f3a26;border-radius:8px;background:#0f1812}
+.mfds{display:grid;grid-template-columns:1fr 1fr;gap:16px}.mfds img{width:100%;max-width:340px;aspect-ratio:1;background:#000;display:block;margin:8px 0}
+button,select,input{font:inherit;color:inherit;background:#16251b;border:1px solid #2f5a3a;border-radius:5px;padding:5px 9px}button{cursor:pointer}button:hover{border-color:#7dff8f}
+:focus-visible{outline:2px solid #7dff8f;outline-offset:1px}
+table{border-collapse:collapse}td,th{padding:3px 10px 3px 0;text-align:left;font-weight:400}th{color:#8fb898}td button:first-child{min-width:210px;text-align:left}
+.wait{background:#5a4a12;border-color:#ffd166}.bound{border-color:#ffa94d;color:#ffc78a}.note{color:#8fb898;margin:8px 0 0}.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:6px 0}.row>label:first-child,.row>span:first-child{min-width:230px}
+</style></head><body>
+<header><h1>MFD Charts</h1><span id="status" role="status">Starting…</span></header><div id="problem" class="bad" role="alert"></div>
+<section><h2>Screens</h2><div class="mfds" id="mfds"></div>
+<p class="note">Open a screen window, drag it onto the MFD's screen and press F11. It opens there by itself from now on. Closing all windows ends MFD Charts.</p></section>
+<section><h2>MFD buttons</h2><div class="row"><button id="suggest">Use suggested buttons</button><button id="scan">Scan mobiGlas in 5 s</button><span id="note" role="status"></span></div>
+<table><thead><tr><th>Action</th><th>MFD-L</th><th>MFD-R</th></tr></thead><tbody id="buttons"></tbody></table>
+<p class="note">Click a box, then press the MFD button you want. A button that is also bound in your game profile acts in the game too.</p></section>
+<section><h2>Options</h2><div id="options"></div></section>
+<script>
+const $ = id => document.getElementById(id), DEV = { L: 'mfd-l', R: 'mfd-r' }, SHIP = { ship: 'Ship', nav: 'Navigation', combat: 'Combat', systems: 'Systems', pilot: 'Pilot', mission: 'Mission', server: 'Game and server' };
+const ACTIONS = { 'show:chart': 'Button chart (both MFDs)', toggle: 'Show / hide hauling (both)', ...Object.fromEntries(Object.entries(SHIP).map(([k, t]) => ['show:' + k, t + ' page'])), pageNext: 'Next page', pagePrev: 'Previous page',
+  next: 'Next stop', prev: 'Previous stop', page: 'Stops / cargo page', contracts: 'Contracts page', layerUp: 'Cargo layer up', layerDown: 'Cargo layer down', done: 'Mark stop done', scan: 'Scan mobiGlas contract' };
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+const choice = (label, options, onchange) => { const s = el('select', { ariaLabel: label }); for (const [value, text] of options) s.append(el('option', { value, textContent: text })); s.onchange = () => onchange(s.value); return s; };
+let S = null, scanTimer = null;
+async function act(a) {
+  const r = await fetch('/act', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(a) }).then(r => r.json(), () => ({ error: 'MFD Charts is not running.' }));
+  if (r.error) { $('note').textContent = r.error; return; }
+  if (r.note) $('note').textContent = r.note;
+  draw(r);
+}
+const option = (name, value) => act({ type: 'option', name, value });
+const PAGES = [['chart', 'Button chart'], ['hauling', 'Hauling planner'], ...Object.entries(SHIP).map(([k, t]) => [k, t + ' page'])], ui = { show: {}, image: {}, start: {}, button: {}, shield: {} };
+for (const [role, dev] of Object.entries(DEV)) {
+  ui.show[dev] = choice(`${role === 'L' ? 'MFD-L' : 'MFD-R'} shows`, PAGES, page => act({ type: 'show', dev, page }));
+  ui.image[role] = el('img', { alt: `What MFD-${role} shows` });
+  $('mfds').append(el('div', {}, el('strong', { textContent: 'MFD-' + role }), ' ', ui.show[dev], ui.image[role],
+    el('button', { textContent: `Open MFD-${role} window`, onclick: () => act({ type: 'open', mfd: role }) }), ' ', ui['forget' + role] = el('button', { textContent: 'Forget its place', title: 'It no longer opens by itself', onclick: () => act({ type: 'forget', mfd: role }) })));
+}
+for (const [action, text] of Object.entries(ACTIONS)) $('buttons').append(el('tr', {}, el('td', { textContent: text }), ...Object.values(DEV).map(dev => {
+  const b = ui.button[dev + action] = el('button', { onclick: () => act(S.waiting?.dev === dev && S.waiting.action === action ? { type: 'cancel' } : { type: 'assign', dev, action }) });
+  return el('td', {}, b, ' ', el('button', { textContent: '×', ariaLabel: `Remove the ${dev.toUpperCase()} button for ${text}`, onclick: () => act({ type: 'clear', dev, action }) }));
+})));
+const row = (text, ...kids) => $('options').append(el('div', { className: 'row' }, el('span', { textContent: text }), ...kids));
+row('NAV / SCM mode changes the page on', ui.mode = choice('NAV / SCM mode changes the page on', [['mfd-l', 'MFD-L'], ['mfd-r', 'MFD-R'], ['both', 'Both MFDs'], ['off', 'Neither (off)']], v => option('modePages', v)));
+for (const [role, dev] of Object.entries(DEV)) row(`MFD-${role} starts with`, ui.start[dev] = choice(`MFD-${role} starts with`, [['', 'What it showed last'], ...PAGES.filter(([k]) => k !== 'hauling')], v => option('startPages', { ...S.settings.startPages, [dev]: v })));
+row('Shield square, face on each side', ...['front', 'rear', 'left', 'right'].flatMap(side => [el('label', { textContent: side }), ui.shield[side] = choice('Shield face ' + side, ['1', '2', '3', '4'].map((t, i) => [String(i), t]), to => {
+  const o = [...S.settings.shieldOrder], from = o.indexOf(side); o[from] = o[to]; o[to] = side; option('shieldOrder', o); })]));
+row('Bezel button spacing', ui.spacing = el('input', { type: 'range', min: 0.08, max: 0.18, step: 0.005, ariaLabel: 'Bezel button spacing', onchange: () => option('osbSpacing', +ui.spacing.value) }), ui.spacingText = el('span'));
+row('Hauling planner', el('label', {}, ui.follow = el('input', { type: 'checkbox', onchange: () => option('followShip', ui.follow.checked) }), ' Use the cargo ship I fly'), el('span', { className: 'note', textContent: 'Choose the ship and fix contracts in the Hauling Planner window.' }));
+$('suggest').onclick = () => act({ type: 'suggest' });
+$('scan').onclick = () => { // time to switch to the game with the contract open
+  let left = 5; $('scan').disabled = true;
+  const tick = () => { if (left) { $('scan').textContent = `Switch to the game: ${left--}…`; return; } clearInterval(scanTimer); $('scan').disabled = false; $('scan').textContent = 'Scan mobiGlas in 5 s'; act({ type: 'scan' }); };
+  tick(); scanTimer = setInterval(tick, 1000);
+};
+const put = (select, value) => { if (document.activeElement !== select) select.value = value; };
+function draw(next) {
+  S = next; const s = S.status, set = S.settings, b = s?.hauling?.buttons;
+  $('status').textContent = !s ? 'Drawing the first images…' : `${s.game || ''}: game ${s.gameRunning ? 'running' : 'not running'} · ` + Object.entries(DEV).map(([r, d]) => `MFD-${r} ${s.mfds?.[d]?.slot || 'not reported by the game'}`).join(', ') + (b ? ` · MFD buttons: ${b.connected?.length ? 'read' : 'no MFD connected'}` : '');
+  const told = s?.hauling?.message; if (told && Date.now() - Date.parse(told.at) < 20000) $('note').textContent = told.text;
+  $('problem').textContent = [S.watcherError, s?.error, ...(s?.messages || []), b?.error, s?.ship?.error].filter(Boolean).join(' · ');
+  for (const [role, dev] of Object.entries(DEV)) {
+    put(ui.show[dev], ['stops', 'cargo', 'contracts'].includes(S.pages[dev]) ? 'hauling' : S.pages[dev]); put(ui.start[dev], set.startPages[dev] || '');
+    ui['forget' + role].hidden = !set.linuxScreens[role];
+    for (const action of Object.keys(ACTIONS)) {
+      const box = ui.button[dev + action], t = set.haulingButtons[dev]?.[action], spot = s?.buttonSpots?.[dev]?.[t], bound = t && s?.boundButtons?.[dev]?.includes(t), waiting = S.waiting?.dev === dev && S.waiting.action === action;
+      box.textContent = waiting ? 'Press an MFD button… (click to cancel)' : t ? t + (spot ? ` (${spot})` : '') + (bound ? ' – bound in game!' : '') : 'Not set';
+      box.className = waiting ? 'wait' : bound ? 'bound' : '';
+    }
+  }
+  put(ui.mode, set.modePages); for (const side of Object.keys(ui.shield)) put(ui.shield[side], String(set.shieldOrder.indexOf(side)));
+  const spacing = set.osbSpacing ?? s?.osbSpacing ?? 0.15; put(ui.spacing, spacing); ui.spacingText.textContent = (+spacing).toFixed(3); ui.follow.checked = set.followShip !== false;
+}
+const poll = () => fetch('/state').then(r => r.json()).then(draw, () => { $('status').textContent = 'MFD Charts has stopped. Start it again from the menu.'; });
+poll(); setInterval(poll, 1000);
+new EventSource('/events').onmessage = e => { const m = JSON.parse(e.data); ui.image[m.mfd].src = `/image?mfd=${m.mfd}&t=${encodeURIComponent(m.stamp)}`; };
+</script></body></html>

@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
+import { NO_BROWSER } from '../platform.mjs';
 import { startLiveRender } from './live-render.mjs';
 import { startShipService, serviceRunning, SHIP_PORT } from './service.mjs';
 import { isShip, aboardViews, modeViews, modeDevs, pageLabels, currentButton } from './views.mjs';
@@ -83,7 +84,7 @@ export function createShipPages({ out, dataDir, edge, target, views, settings, s
     });
     sync();
   }
-  if (edge) begin(); else error = 'Microsoft Edge was not found; it is needed to draw the ship pages.';
+  if (edge) begin(); else error = NO_BROWSER;
 
   // Start page chosen in the window, else what the MFD showed last.
   const start = settings().startPages || {}, first = views.get();

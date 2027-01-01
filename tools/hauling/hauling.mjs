@@ -110,7 +110,7 @@ export function createHauling({ app, out, render, log = (_text) => {}, buttons =
     scanning = true; say('Scanning the mobiGlas…');
     for (const d of dev ? [dev] : Object.keys(devs)) renderDev(d).catch(() => {});
     try {
-      const text = await new Promise((res, rej) => execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(app, 'tools', 'hauling', 'ocr.ps1')],
+      const text = process.platform !== 'win32' ? JSON.stringify(await (await import('../linux/ocr.mjs')).ocrScreen()) : await new Promise((res, rej) => execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(app, 'tools', 'hauling', 'ocr.ps1')],
         { windowsHide: true, timeout: 60000, maxBuffer: 1 << 24 }, (e, so, se) => (e ? rej(new Error(String(se || e.message).trim().split(/\r?\n/)[0])) : res(so))));
       const lines = JSON.parse((text || '[]').replace(/[\u0000-\u001f]/g, ' ')); // raw control characters are not valid JSON
       const result = parseScan(lines, wiki);

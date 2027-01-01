@@ -18,6 +18,7 @@ import { MFDS, PICTURE_CHARTS, ICP, parseSlots, parseProfileSlots, mergeSlots, p
   buildIcpPage, deviceMarkers, markerCrops, buildDevicePage, layoutButtons } from './model.mjs';
 import { initialAnchors } from '../../public/devices.js';
 import { loadGameSettings, activeInstall, gamePaths } from '../game-paths.mjs';
+import { findBrowser, browserArgs, browserDir, gameRunning, NO_BROWSER } from '../platform.mjs';
 import { createHauling } from '../hauling/hauling.mjs';
 import { shipLabels, createShipPages } from '../ship/mfd-live.mjs';
 
@@ -57,12 +58,9 @@ const CHARTS = PICTURE_CHARTS.map(c => ({ ...c, views: c.images.map(f => {
   const b = fs.readFileSync(path.join(APP, 'public', 'assets', f));
   return { src: `data:image/${f.endsWith('.png') ? 'png' : 'jpeg'};base64,${b.toString('base64')}`, ...imageSize(b) };
 }) }));
-const EDGE = ['C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe', 'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe']
-  .find(p => fs.existsSync(p));
+const EDGE = findBrowser(); // on Linux: Chromium or another browser like it
 
 const stamp = p => { try { const s = fs.statSync(p); return `${s.mtimeMs}:${s.size}`; } catch { return 'missing'; } };
-const gameRunning = () => new Promise(res => execFile('tasklist', ['/FI', 'IMAGENAME eq StarCitizen.exe', '/NH', '/FO', 'CSV'], { windowsHide: true },
-  (e, out) => res(!e && /StarCitizen\.exe/i.test(out))));
 
 // Edge can hand the work to another process and return before the screenshot exists (for example while an Edge update
 // is pending), so wait until the file is there and its size has settled.
@@ -74,36 +72,41 @@ function waitForFileSync(file, ms = 30000) {
 async function waitForFile(file, ms = 30000) {
   for (let t = 0, prev = -1; t < ms; t += 100) { const r = settled(file, prev); if (r === true) return; prev = r; await new Promise(res => setTimeout(res, 100)); }
 }
+// The browser's work files: the page, its image and an empty profile. Kept apart from the images, as a snap browser can use only its own folder.
+function prepare(html, png, w, h) {
+  if (!EDGE) throw new Error(NO_BROWSER);
+  const base = browserDir(os.tmpdir());
+  fs.mkdirSync(base, { recursive: true });
+  const dir = fs.mkdtempSync(path.join(base, 'mfd-charts-edge-')), page = path.join(dir, 'page.html'), shot = path.join(dir, 'page.png');
+  fs.writeFileSync(png.replace(/\.png$/, '.html'), html); // what the image shows, compared at the next start
+  fs.writeFileSync(page, html);
+  const args = ['--headless=new', '--disable-gpu', '--hide-scrollbars', '--force-device-scale-factor=1', '--no-first-run', ...browserArgs(),
+    `--user-data-dir=${path.join(dir, 'profile')}`, `--window-size=${w},${h}`, `--screenshot=${shot}`, pathToFileURL(page).href];
+  return { args, shot,
+    keep() {
+      const b = fs.readFileSync(shot);
+      if (b.readUInt32BE(16) !== w || b.readUInt32BE(20) !== h) throw new Error(`Rendered ${b.readUInt32BE(16)}x${b.readUInt32BE(20)}, expected ${w}x${h}`);
+      fs.writeFileSync(png + '.tmp.png', b);
+      fs.renameSync(png + '.tmp.png', png); // atomic replace, so the display never reads a half-written image
+    },
+    clean() { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } };
+}
 function render(html, png, w = SIZE, h = SIZE) {
-  if (!EDGE) throw new Error('Microsoft Edge was not found; it is needed to render the PNG images.');
-  const htmlFile = png.replace(/\.png$/, '.html'), tmp = png + '.tmp.png';
-  fs.writeFileSync(htmlFile, html);
-  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'mfd-charts-edge-'));
+  const r = prepare(html, png, w, h);
   try {
-    execFileSync(EDGE, ['--headless=new', '--disable-gpu', '--hide-scrollbars', '--force-device-scale-factor=1', '--no-first-run',
-      `--user-data-dir=${profile}`, `--window-size=${w},${h}`, `--screenshot=${tmp}`, pathToFileURL(htmlFile).href],
-    { stdio: 'ignore', timeout: 60000, windowsHide: true });
-    waitForFileSync(tmp);
-  } finally { fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); }
-  const b = fs.readFileSync(tmp);
-  if (b.readUInt32BE(16) !== w || b.readUInt32BE(20) !== h) throw new Error(`Rendered ${b.readUInt32BE(16)}x${b.readUInt32BE(20)}, expected ${w}x${h}`);
-  fs.renameSync(tmp, png); // atomic replace, so the display never reads a half-written image
+    execFileSync(EDGE, r.args, { stdio: 'ignore', timeout: 60000, windowsHide: true });
+    waitForFileSync(r.shot);
+    r.keep();
+  } finally { r.clean(); }
 }
 // The same without blocking, so MFD button presses are handled while a page renders.
 async function renderAsync(html, png, w = SIZE, h = SIZE) {
-  if (!EDGE) throw new Error('Microsoft Edge was not found; it is needed to render the PNG images.');
-  const htmlFile = png.replace(/\.png$/, '.html'), tmp = png + '.tmp.png';
-  fs.writeFileSync(htmlFile, html);
-  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'mfd-charts-edge-'));
+  const r = prepare(html, png, w, h);
   try {
-    await new Promise((res, rej) => execFile(EDGE, ['--headless=new', '--disable-gpu', '--hide-scrollbars', '--force-device-scale-factor=1', '--no-first-run',
-      `--user-data-dir=${profile}`, `--window-size=${w},${h}`, `--screenshot=${tmp}`, pathToFileURL(htmlFile).href],
-    { timeout: 60000, windowsHide: true }, e => (e && !fs.existsSync(tmp) ? rej(e) : res())));
-    await waitForFile(tmp);
-  } finally { fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); }
-  const b = fs.readFileSync(tmp);
-  if (b.readUInt32BE(16) !== w || b.readUInt32BE(20) !== h) throw new Error(`Rendered ${b.readUInt32BE(16)}x${b.readUInt32BE(20)}, expected ${w}x${h}`);
-  fs.renameSync(tmp, png);
+    await new Promise((res, rej) => execFile(EDGE, r.args, { timeout: 60000, windowsHide: true }, e => (e && !fs.existsSync(r.shot) ? rej(e) : res())));
+    await waitForFile(r.shot);
+    r.keep();
+  } finally { r.clean(); }
 }
 const HAULING_DATA = path.join(APP, 'data', 'hauling');
 const haulingStamps = () => ['overrides.json', 'ship-settings.json', 'scans.json'].map(f => stamp(path.join(HAULING_DATA, f))).concat(stamp(path.join(OUT, 'view.json')), stamp(path.join(OUT, 'scan.flag'))).join('|');

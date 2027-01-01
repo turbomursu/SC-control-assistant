@@ -9,6 +9,7 @@ import http from 'node:http';
 import http2 from 'node:http2';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { inGame } from '../game-paths.mjs';
 import { follow } from './gamelog.mjs';
 import { values } from './values.mjs';
 import { createCollision } from './collision.mjs';
@@ -51,7 +52,7 @@ export function startShipService({ target, dataDir, port = SHIP_PORT, log = _tex
   const followLog = root => {
     if (gameLog?.root === root) return;
     gameLog?.stop();
-    gameLog = { root, ...follow(path.join(root, 'Game.log'), s => push('log', s)) };
+    gameLog = { root, ...follow(inGame(root, 'Game.log'), s => push('log', s)) };
   };
   const wake = () => { try { followLog(target().root); } catch (e) { say(false, e.message); } connect(); };
   const logState = () => gameLog?.state() ?? null;
@@ -78,7 +79,7 @@ export function startShipService({ target, dataDir, port = SHIP_PORT, log = _tex
       const up = await new Promise(resolve => { session.once('connect', () => resolve(true)); session.once('error', () => resolve(false)); });
       if (!up) { session.destroy(); return lost('Game telemetry is not running. Start the game with Game Telemetry on'); }
       // The layout is read only once the game answers: it comes from the exe of the game that is running.
-      try { decoder = makeDecoder(await loadSchema(path.join(root, 'Bin64', 'StarCitizen.exe'), path.join(dataDir, 'ship', 'schema.json'))); }
+      try { decoder = makeDecoder(await loadSchema(inGame(root, 'Bin64', 'StarCitizen.exe'), path.join(dataDir, 'ship', 'schema.json'))); }
       catch (e) { session.destroy(); return lost('Could not read the telemetry layout: ' + e.message); }
       if (!wanted()) { session.destroy(); return; }
       stream(session, unescapeXml(pass));

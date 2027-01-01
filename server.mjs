@@ -4,8 +4,8 @@ import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { randomUUID, createHash } from 'node:crypto';
-import { spawn } from 'node:child_process';
 import { loadGameSettings, defaultSettings, validGameSettings, activeInstall, gamePaths, describeInstall, detectInstalls, readBuild, samePath, settingsFile } from './tools/game-paths.mjs';
+import { WIN, openUrl, spawnHidReader } from './tools/platform.mjs';
 import { startShipService, SHIP_PORT } from './tools/ship/service.mjs';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
@@ -166,8 +166,8 @@ function send(res, status, value, type = 'application/json') {
 }
 
 // Direct controller reading. Browsers expose at most four gamepads, so the viewer streams HID input from a
-// read-only Windows helper (tools\hid-reader.ps1). It runs only while a viewer page is open and never writes to devices.
-const hidDisabled = process.platform !== 'win32' || process.env.SC_EDITOR_HID === 'off';
+// read-only helper (tools\hid-reader.ps1, on Linux tools/linux/hid-reader.py). It runs only while a viewer page is open and never writes to devices.
+const hidDisabled = (!WIN && process.platform !== 'linux') || process.env.SC_EDITOR_HID === 'off';
 const hid = { child: null, clients: new Set(), devices: null, states: new Map(), pending: new Map(), message: '', stopTimer: null, flushTimer: null };
 function hidSend(res, message) { res.write(`data: ${JSON.stringify(message)}\n\n`); }
 function hidBroadcast(message) { for (const res of hid.clients) hidSend(res, message); }
@@ -193,8 +193,7 @@ function hidLine(line) {
 function hidStart() {
   clearTimeout(hid.stopTimer); hid.stopTimer = null;
   if (hid.child || hidDisabled) return;
-  const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(root, 'tools', 'hid-reader.ps1')],
-    { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+  const child = spawnHidReader(root);
   hid.child = child; hid.message = '';
   let buffer = '', stderr = '';
   child.stdout.setEncoding('utf8');
@@ -442,8 +441,7 @@ server.on('error', async error => {
   process.exit(1);
 });
 function openBrowser() {
-  const child = spawn('rundll32.exe', ['url.dll,FileProtocolHandler', origin], { stdio: 'ignore' });
-  child.on('error', error => console.error(`Open ${origin} in your browser (${error.message}).`));
+  openUrl(origin, error => console.error(`Open ${origin} in your browser (${error.message}).`));
 }
 // The live ship page (its own port, which FoxVox reads too). The MFD charts watcher starts the same service.
 startShipService({ dataDir, target: () => { const paths = gamePaths(install()); return { root: paths.root, attributes: path.join(path.dirname(paths.actionmaps), 'attributes.xml') }; } });
