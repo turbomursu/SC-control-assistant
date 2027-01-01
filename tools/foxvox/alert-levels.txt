@@ -11,3 +11,5 @@ hunger = 20
 thirst = 20
 # "Shields full" is said when they are full again after dropping to this or lower. Empty = never.
 shields full = 90
+# Collision warning: seconds before the ship would hit the ground, when faster than 50 m/s. Empty = never.
+collision = 10

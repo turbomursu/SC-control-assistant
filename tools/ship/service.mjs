@@ -11,6 +11,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { follow } from './gamelog.mjs';
 import { values } from './values.mjs';
+import { createCollision } from './collision.mjs';
 import { loadSchema, makeDecoder, ROOT } from './schema.mjs';
 import * as test from './testdata.mjs';
 
@@ -40,7 +41,7 @@ export function startShipService({ target, dataDir, port = SHIP_PORT, log = _tex
   if (!port) return { hosting: () => false, stop() {} };
   const clients = new Set();
   let game = null, connecting = false, retry = null, status = OFF, latest = null, events = [], lastSent = 0, lastPoll = 0, lastFrame = 0;
-  let gameLog = null, decoder = null, stopped = false, hosting = false, takeover = null;
+  let gameLog = null, decoder = null, stopped = false, hosting = false, takeover = null, collision = createCollision(), impact = null;
 
   const write = (res, event, data) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
   const push = (event, data) => { for (const c of clients) write(c, event, data); };
@@ -54,7 +55,7 @@ export function startShipService({ target, dataDir, port = SHIP_PORT, log = _tex
   };
   const wake = () => { try { followLog(target().root); } catch (e) { say(false, e.message); } connect(); };
   const logState = () => gameLog?.state() ?? null;
-  function drop() { const g = game; game = null; g?.destroy(); latest = null; }
+  function drop() { const g = game; game = null; g?.destroy(); latest = null; collision = createCollision(); impact = null; }
   function lost(text) {
     drop(); say(false, text); clearTimeout(retry);
     retry = wanted() ? setTimeout(() => { retry = null; wake(); }, 3000) : null;
@@ -108,7 +109,7 @@ export function startShipService({ target, dataDir, port = SHIP_PORT, log = _tex
         if (frame.events) events.push(...frame.events.events);
       }
       if (!frame) return;
-      latest = frame; lastFrame = Date.now(); say(true, 'Live');
+      latest = frame; lastFrame = Date.now(); impact = collision(frame, lastFrame); say(true, 'Live');
       if (lastFrame - lastSent >= 95 || events.length) { lastSent = lastFrame; push('frame', { at: lastFrame, events, frame }); events = []; }
     }));
     r.end(Buffer.alloc(5));
@@ -145,7 +146,7 @@ export function startShipService({ target, dataDir, port = SHIP_PORT, log = _tex
       if (pathname === '/mfd.js') return reply('text/javascript', file('mfd.js'));
       if (pathname === '/health') return reply('application/json', JSON.stringify({ app: 'sc-ship-data' }));
     } catch (e) { res.writeHead(500); return res.end(e.message); }
-    if (pathname === '/values') { lastPoll = Date.now(); wake(); return reply('text/plain', values(Date.now() - lastFrame < 3000 ? latest : null, logState())); }
+    if (pathname === '/values') { lastPoll = Date.now(); wake(); return reply('text/plain', values(Date.now() - lastFrame < 3000 ? latest : null, logState(), impact)); }
     if (pathname === '/test-stream' || pathname === '/stream') res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' });
     if (pathname === '/test-stream') return testStream(req, res);
     if (pathname === '/stream') {

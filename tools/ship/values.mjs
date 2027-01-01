@@ -3,14 +3,15 @@
 const pct=v=>v==null?-1:Math.round(v*100),int=v=>v==null||Math.abs(v)>1e30?-1:Math.round(v),yes=v=>v?'True':'False';
 const word=(v,p)=>!v||/UNSPECIFIED$/.test(v)?'None':v.replace(p,'').toLowerCase().split('_').map(w=>w[0].toUpperCase()+w.slice(1)).join(' ');
 const text=v=>String(v??'').replace(/[\r\n]+/g,' ').trim()||'None';
-export function values(f,log){const v=f?.vehicle?.state,i=v?.flight?.instruments,a=f?.actor,s=a?.state,sh=v?.shields,w=f?.weapons,q=v?.quantum_travel,cm=t=>w?w.countermeasures.filter(x=>x.type.endsWith(t)).reduce((n,x)=>n+x.amount,0):-1;
+/** impact: seconds to the ground from collision.mjs, or null. */
+export function values(f,log,impact=null){const v=f?.vehicle?.state,i=v?.flight?.instruments,a=f?.actor,s=a?.state,sh=v?.shields,w=f?.weapons,q=v?.quantum_travel,cm=t=>w?w.countermeasures.filter(x=>x.type.endsWith(t)).reduce((n,x)=>n+x.amount,0):-1;
  const faces=sh?.faces||[],level=sh?.level??(faces.length?faces.reduce((x,y)=>x+y,0)/faces.length:null),es=log?.elevator?.state;
  // In a turret and with the engines off the game reports 0 fuel whatever the tanks hold, so that 0 counts as unknown.
  const fuel=x=>x===0&&(/GUNNER$/.test(s?.crew_role||'')||v?.power?.engines===false)?-1:pct(x);
  const o={SC_Connected:yes(f),SC_InGame:yes(f?.game?.state==='GAME_STATE_IN_GAME'),SC_InShip:yes(v),SC_Ship:text(v?.name),
   SC_Mode:{NAVIGATION:'NAV',SCM:'SCM',STEALTH:'Stealth'}[v?.master_mode?.mode?.replace('VEHICLE_MASTER_MODE_','')]||'None',
   SC_Hull:pct(v?.health),SC_Shields:pct(level),SC_HydrogenFuel:fuel(i?.hydrogen_fuel),SC_QuantumFuel:fuel(i?.quantum_fuel),SC_Boost:pct(i?.boost?.reserves),
-  SC_Speed:int(i?.speed),SC_Heading:int(i?.heading),SC_Landed:yes(v?.flight?.state?.is_landed),SC_Gear:word(v?.flight?.state?.gear,'VEHICLE_COMPONENT_DEPLOYMENT_STATE_'),
+  SC_Speed:int(i?.speed),SC_Impact:f&&impact!=null&&impact<1000?Math.ceil(impact):-1,SC_Heading:int(i?.heading),SC_Landed:yes(v?.flight?.state?.is_landed),SC_Gear:word(v?.flight?.state?.gear,'VEHICLE_COMPONENT_DEPLOYMENT_STATE_'),
   SC_Doors:word(v?.doors?.open_state,'DOOR_OPEN_STATE_'),SC_DoorLock:word(v?.doors?.lock_state,'DOOR_LOCK_STATE_'),SC_Lights:yes(v?.lights_enabled),
   SC_PowerOn:yes(v?.power?.powerplants),SC_ModeReady:yes(v?.master_mode?.spooled),SC_ShieldFaces:faces.length?faces.map(pct).join(','):'None',
   SC_Faults:Object.entries({pwr:'Power',wpn:'Weapons',thr:'Thrusters',cool:'Coolers',qdrv:'Quantum drive',radr:'Radar'}).filter(([k])=>/MINOR|MAJOR/.test(v?.annunciators?.[k]||'')).map(([,n])=>n).join(',')||'None',

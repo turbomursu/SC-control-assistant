@@ -272,9 +272,12 @@ Limitations:
 ### FoxVox: spoken status and alerts
 
 With FoxVox installed, MFD charts starts it with its own Star Citizen library: spoken warnings about
-hits, low shields, hull, fuel and boost, low health and oxygen, hunger, thirst and a missing helmet, "Shields full" once they have recovered, voice commands such as "fuel status", and Left Alt + H
+hits, low shields, hull, fuel and boost, low health and oxygen, hunger, thirst and a missing helmet, "Collision! Collision!" when the ship would hit the ground within 10 seconds, "Shields full" once they have recovered, voice commands such as "fuel status", and Left Alt + H
 to put on a helmet that hangs on your suit where the air can't be breathed. The **FoxVox** tab turns the automatic start off
 and opens the push-to-talk and alert level settings. A FoxVox that is already open is left alone, with the library it has.
+The collision warning works above 50 m/s, repeats every 3 seconds and stays quiet while you brake hard enough to stop in time.
+`collision = 10` in `alert-levels.txt` sets the seconds. The game gives the height above ground but no distance to ships,
+stations or asteroids, and it senses high ground only from nearby, so over mountains the warning can come later than that.
 The library, plugins and settings FoxVox uses are in `data\foxvox`; the sources are in `tools\foxvox` (`build.cmd` builds
 the plugins with the .NET 8 SDK).
 

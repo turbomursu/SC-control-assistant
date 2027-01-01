@@ -203,6 +203,9 @@ namespace ScShipVoice
         private static long _unsafeSince, _unsafeSaid, _asked;
         private static int _tries;
         private static bool _drained;      // shields have been low since they were last full
+        private const int RepeatCollision = 3000;
+        private static long _collisionSaid;
+        internal static bool Urgent;       // the text from Check must not wait for what is being said
         private static int _sameShields;   // readings in a row that were low (while not drained) or full (while drained)
 
         private static Watch[] Fresh() => new[]
@@ -246,7 +249,7 @@ namespace ScShipVoice
                     {
                         var values = await ShipVoice.Read().ConfigureAwait(false);
                         var text = Check(values, Environment.TickCount64);
-                        if (text != null && On) { Last = text; AppDomain.CurrentDomain.SetData("SC.LastAlert", text); Speech.Say(text, true); }
+                        if (text != null && On) { Last = text; AppDomain.CurrentDomain.SetData("SC.LastAlert", text); Speech.Say(text, true, Urgent); }
                         wait = values == null ? 2000 : 250;
                     }
                 }
@@ -311,7 +314,20 @@ namespace ScShipVoice
             }
             if (text != null) text = "Warning. " + text;
             if (hits != null) text = text == null ? hits : hits + " " + text;
-            return warnHelmet ? (text == null ? "Helmet! Helmet!" : "Helmet! Helmet! " + text) : text;
+            if (warnHelmet) text = text == null ? "Helmet! Helmet!" : "Helmet! Helmet! " + text;
+            Urgent = Collision(T, time);
+            return !Urgent ? text : text == null ? "Collision! Collision!" : "Collision! Collision! " + text;
+        }
+
+        // The ground is close: said at once, then every 3 seconds until the ship slows down or turns away. The ship data service
+        // works out the seconds (collision.mjs), only above 50 m/s. "collision =" in alert-levels.txt sets how many; empty = never.
+        private static bool Collision(Func<string, string> T, long time)
+        {
+            var limit = At("collision", 10);
+            if (limit.Length == 0 || T("SC_InShip") != "True" || !int.TryParse(T("SC_Impact"), out var seconds) || seconds < 0 || seconds > limit[0]) return false;
+            if (_collisionSaid != 0 && time - _collisionSaid < RepeatCollision) return false;
+            _collisionSaid = time;
+            return true;
         }
 
         // True once when the shields are full again after having been low: after a fight, or charged up after NAV mode.
@@ -410,14 +426,14 @@ namespace ScShipVoice
     /// <summary>Speaks with the default Windows voice and sound output. A new answer replaces the one being spoken.</summary>
     internal static class Speech
     {
-        private static readonly BlockingCollection<(string Text, bool Alert)> Queue = new BlockingCollection<(string Text, bool Alert)>();
+        private static readonly BlockingCollection<(string Text, bool Alert, bool Now)> Queue = new BlockingCollection<(string Text, bool Alert, bool Now)>();
         private static bool _started;
         internal static int Volume = 100;
         internal static int Spoken;
         internal static string Error;
 
-        // An alert waits for what is being said; an answer replaces it.
-        internal static void Say(string text, bool alert = false)
+        // An alert waits for what is being said; an answer or an urgent alert replaces it.
+        internal static void Say(string text, bool alert = false, bool now = false)
         {
             lock (Queue)
             {
@@ -429,20 +445,20 @@ namespace ScShipVoice
                     thread.Start();
                 }
             }
-            Queue.Add((text, alert));
+            Queue.Add((text, alert, now));
         }
 
         private static void Run()
         {
             object voice = null;
-            foreach (var (text, alert) in Queue.GetConsumingEnumerable())
+            foreach (var (text, alert, now) in Queue.GetConsumingEnumerable())
             {
                 try
                 {
                     voice ??= Activator.CreateInstance(Type.GetTypeFromProgID("SAPI.SpVoice", true));
                     var type = voice.GetType();
                     type.InvokeMember("Volume", BindingFlags.SetProperty, null, voice, new object[] { Volume });
-                    type.InvokeMember("Speak", BindingFlags.InvokeMethod, null, voice, new object[] { text, alert ? 1 | 16 : 1 | 2 | 16 }); // async, plain text (2 = replace)
+                    type.InvokeMember("Speak", BindingFlags.InvokeMethod, null, voice, new object[] { text, alert && !now ? 1 | 16 : 1 | 2 | 16 }); // async, plain text (2 = replace)
                     Spoken++;
                     Log.Write((alert ? "Alert: " : "Said: ") + text);
                 }

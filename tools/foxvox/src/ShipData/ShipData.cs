@@ -32,7 +32,7 @@ namespace ScShipFoxVox
         {
             var values = new Dictionary<string, string>();
             foreach (var name in "SC_Connected SC_InGame SC_InShip SC_Landed SC_Lights SC_PowerOn SC_EnginesOn SC_WeaponsReady SC_Armistice SC_ShieldsOn SC_HelmetOnHook SC_ModeReady".Split(' ')) values[name] = "False";
-            foreach (var name in "SC_Hull SC_Shields SC_HydrogenFuel SC_QuantumFuel SC_Boost SC_Speed SC_Heading SC_Decoys SC_Noise SC_QuantumSpool SC_QuantumEta SC_Health SC_Oxygen SC_Thirst SC_Hunger SC_CrimeStat".Split(' ')) values[name] = "-1";
+            foreach (var name in "SC_Hull SC_Shields SC_HydrogenFuel SC_QuantumFuel SC_Boost SC_Speed SC_Impact SC_Heading SC_Decoys SC_Noise SC_QuantumSpool SC_QuantumEta SC_Health SC_Oxygen SC_Thirst SC_Hunger SC_CrimeStat".Split(' ')) values[name] = "-1";
             foreach (var name in "SC_Ship SC_Mode SC_Gear SC_Doors SC_DoorLock SC_QuantumState SC_QuantumDestination SC_Doing SC_OperatorMode SC_Location SC_Helmet SC_Breathable SC_ShieldFaces SC_Faults SC_Elevator".Split(' ')) values[name] = "None";
             return values;
         }
