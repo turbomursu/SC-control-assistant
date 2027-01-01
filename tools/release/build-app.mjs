@@ -63,8 +63,16 @@ fs.writeFileSync(path.join(STAGE, 'START HERE.txt'), `${NAME} ${VERSION}
 3. If Windows asks about running the .cmd files, choose More info, then Run anyway.
 
 Node.js is included (runtime\\node.exe); nothing else needs installing.
+
+Live ship pages: turn on Game Telemetry in Star Citizen's options, then choose the MFD buttons on the Ship pages tab
+of the MFD charts window. Without MFD screens, open http://127.0.0.1:4190 while MFD Charts or the editor is open.
+
+Spoken alerts and voice commands (optional): install FoxVox, a separate program, then start MFD Charts again.
+Set a push-to-talk button and the alert levels on the FoxVox tab.
+
 To update, unzip the new version and copy the data folder from the old one into it, or run the installer
-(SC-Control-Assistant-Setup) and choose this folder: it keeps the data folder.
+(SC-Control-Assistant-Setup) and choose this folder: it keeps the data folder. If you use FoxVox, close it and
+start MFD Charts again, so that it gets the new plugins.
 README.md has the full instructions. License: GPL-2.0-only (LICENSE).
 `.replace(/\n/g, '\r\n'));
 

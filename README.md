@@ -2,30 +2,58 @@
 
 A standalone, loopback-only graphical binding workbench for **Star Citizen LIVE**.
 
+## Install
+
+Windows 10 or 11 (64-bit) with Microsoft Edge. Node.js is included and no administrator rights are needed.
+Download from [Releases](https://github.com/turbomursu/SC-control-assistant/releases/latest):
+
+**Installer (recommended):** `SC-Control-Assistant-Setup-<version>.exe`
+
+1. Run it. It is not signed, so Windows may warn you: click **More info**, then **Run anyway**.
+2. Choose the folder, or keep the suggested one (`%LOCALAPPDATA%\Programs\SC Control Assistant`), and click **Install**.
+3. Open **MFD Charts**, **Start Editor** or **Hauling Planner** from the Start menu.
+
+**Zip (nothing is installed):** unzip `SC-Control-Assistant-<version>.zip` somewhere you can write to, such as Documents
+(not Program Files), and double-click one of the `.cmd` files in it. `START HERE.txt` has the short version of this page.
+
+### First use
+
+1. **Game folder:** Star Citizen is found by itself in `C:\Program Files\Roberts Space Industries\StarCitizen`. If yours is
+   elsewhere, open **Start Editor**, click **Game folders…** and add it. See [Game folders](#game-folders).
+2. **MFD screens:** in the MFD charts window, choose the monitor for each MFD, or leave them on **Auto**. **Identify
+   screens** shows which is which. See [MFD screen charts](#mfd-screen-charts).
+3. **Live ship pages:** turn on **Game Telemetry** in Star Citizen's options. Then give the pages their MFD buttons on the
+   **Ship pages** tab; **Use suggested buttons** fills them in. Without MFD screens, open http://127.0.0.1:4190 in a browser
+   while MFD Charts or the editor is open.
+4. **Spoken alerts and voice commands (optional):** install FoxVox, a separate Windows program, then start MFD Charts
+   again. It starts FoxVox with the Star Citizen library. Set a push-to-talk button and the alert levels on the
+   **FoxVox** tab. See [FoxVox](#foxvox-spoken-status-and-alerts).
+
+### Update
+
+- **With the installer:** run the new one and choose the folder of the old version, also one you unzipped by hand. It closes
+  the app if it is open. The `data` folder with your settings and projects is kept.
+- **With the zip:** unzip the new version into a new folder and copy the `data` folder from the old one into it.
+- **If you use FoxVox:** close it, then start MFD Charts again. FoxVox keeps its plugins in use while it is open, so new
+  ones wait until it is closed.
+
+### Uninstall
+
+Windows **Settings > Apps > SC Control Assistant**. It asks before deleting `data`. For the zip version, delete the folder.
+
 ## Start
 
-Double-click **Start Editor.cmd** in `D:\SC-control-assistant`.
-Keep its console window open. The app opens at **http://127.0.0.1:4173**.
-Close the console or press Ctrl+C to stop it. Running the launcher again opens the
-existing app if it is already running.
+- **MFD Charts** (`MFD Charts.cmd`): button charts, live ship pages and the hauling planner on the MFD screens. It runs in
+  the tray.
+- **Start Editor** (`Start Editor.cmd`): the controller viewer and bindings editor at **http://127.0.0.1:4173**. Keep its
+  console window open; close it or press Ctrl+C to stop. Running it again opens the app that is already running.
+- **Hauling Planner** (`Hauling Planner.cmd`): only hauling, in one window (see
+  [Hauling planner without MFDs](#hauling-planner-without-mfds)).
 
-Only hauling? Double-click **Hauling Planner.cmd** instead (see
-[Hauling planner without MFDs](#hauling-planner-without-mfds)).
-
-**Installer** (GitHub Releases, `SC-Control-Assistant-Setup-<version>.exe`): run it and choose the folder. It is not
-signed, so Windows may warn you: click **More info**, then **Run anyway**. Node.js is included and no administrator rights
-are needed. To update, run the new one and choose the folder of the old version, also one unzipped by hand: the `data`
-folder with your settings and projects is kept. Uninstall in Windows **Settings > Apps**; it asks before deleting `data`.
-
-**From a release zip** (GitHub Releases, `SC-Control-Assistant-<version>.zip`): unzip it somewhere you can write
-to, such as Documents (not Program Files), and use the same `.cmd` files. The zip includes Node.js
-(`runtime\node.exe`), so nothing needs installing; `START HERE.txt` explains the rest. To update, unzip the new version
-and copy the `data` folder over from the old one. `node tools/release/build-app.mjs` builds the zip and the installer (with Inno Setup 6) from the committed
-files into `dist\control-assistant` (version from `package.json`).
-
-Requires Node.js 22+ (already available on this machine, or the one in a release zip) and a modern browser.
-No Copilot, account, internet connection, build step or npm install is needed to
-use the app. `npm start` also starts it. Set `SC_EDITOR_PORT` to change the port.
+**From source:** needs Node.js 22+ and a modern browser; there is no build step and no `npm install`. Use the same `.cmd`
+files, or `npm start` for the editor. Set `SC_EDITOR_PORT` to change its port. `node tools/release/build-app.mjs` builds the
+zip and the installer (with Inno Setup 6) from the committed files into `dist\control-assistant` (version from
+`package.json`).
 
 ## Controller viewer (main page)
 
