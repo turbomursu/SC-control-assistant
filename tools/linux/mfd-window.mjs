@@ -75,7 +75,7 @@ function assigned() {
 const windows = {}, running = w => w && w.exitCode === null && w.signalCode === null;
 function openWindow(name) {
   if (has('no-window')) return;
-  const url = name === 'main' ? ORIGIN + '/' : `${ORIGIN}/screen?mfd=${name}`, at = readJson(F.settings, {}).linuxScreens?.[name];
+  const at = readJson(F.settings, {}).linuxScreens?.[name], url = name === 'main' ? ORIGIN + '/' : `${ORIGIN}/screen?mfd=${name}${at ? '&placed' : ''}`;
   const args = name === 'main' ? ['--window-size=1100,860'] : at ? [`--window-position=${at.x},${at.y}`, '--start-fullscreen'] : ['--window-size=600,640'];
   const old = windows[name], opened = openAppWindow(url, path.join(OUT, 'window-' + name.toLowerCase()), args);
   if (!opened) return openUrl(url, () => console.log(`Open ${url} in your browser.`));

@@ -152,7 +152,7 @@ export function shortLabels(actions) {
 export const rightInset = S => Math.round(S / 90 + S / 70);
 // The MFD pages' font. The last one is for Linux: DejaVu Sans, its usual font, is much wider, so it is drawn smaller to fit.
 export const MFD_FONT = '"Bahnschrift","Segoe UI",Arial,"Liberation Sans","Noto Sans","MFD fallback",sans-serif';
-export const MFD_FONT_FACE = '@font-face{font-family:"MFD fallback";src:local("DejaVu Sans"),local("DejaVuSans");size-adjust:83%}@font-face{font-family:"MFD fallback";font-weight:700;src:local("DejaVu Sans Bold"),local("DejaVuSans-Bold");size-adjust:83%}';
+export const MFD_FONT_FACE = '@font-face{font-family:"MFD fallback";src:local("DejaVu Sans"),local("DejaVuSans");size-adjust:80%}@font-face{font-family:"MFD fallback";font-weight:700;src:local("DejaVu Sans Bold"),local("DejaVuSans-Bold");size-adjust:80%}';
 export const DEFAULT_SPACING = 0.15, MIN_SPACING = 0.08, MAX_SPACING = 0.18;
 export const clampSpacing = s => Number.isFinite(+s) ? Math.min(MAX_SPACING, Math.max(MIN_SPACING, +s)) : DEFAULT_SPACING;
 export const osbPositions = (spacing = DEFAULT_SPACING) => [-2, -1, 0, 1, 2].map(i => 0.5 + i * clampSpacing(spacing));

@@ -22,7 +22,8 @@ async function load(stamp) {
   busy = false; if (next) { const s = next; next = ''; load(s); }
 }
 new EventSource('/events').onmessage = e => { const m = JSON.parse(e.data); if (m.mfd === mfd) load(m.stamp); };
-let placed = false;
+// Opened at its saved place: that stays saved, also when the screen is missing now and it opens on another one.
+let placed = new URLSearchParams(location.search).has('placed');
 function look() {
   const full = innerWidth >= screen.width && innerHeight >= screen.height;
   document.body.classList.toggle('full', full);
