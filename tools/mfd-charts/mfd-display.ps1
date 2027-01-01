@@ -208,7 +208,7 @@ function Show-Control { $control.Show(); $control.WindowState = 'Normal'; $contr
 
 # Separate control window (normal desktop window, not on the MFD screens).
 $control = New-Object System.Windows.Forms.Form
-$control.Text = 'MFD charts'; $control.ClientSize = New-Object System.Drawing.Size(1000, 900); $control.MinimumSize = New-Object System.Drawing.Size(640, 480)
+$control.Text = 'MFD charts'; $control.ClientSize = New-Object System.Drawing.Size(1000, 900); $control.MinimumSize = New-Object System.Drawing.Size(740, 480)
 $control.StartPosition = 'Manual'; $control.Icon = [System.Drawing.SystemIcons]::Application
 $wa = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
 $control.Location = New-Object System.Drawing.Point(([Math]::Max($wa.Left, $wa.Right - 1030)), [Math]::Max($wa.Top, $wa.Bottom - 950))
@@ -323,6 +323,13 @@ foreach ($b in @(
   $btn = New-Object System.Windows.Forms.Button
   $btn.Text = $b[0]; $btn.SetBounds($x, 858, 128, 30); $btn.Anchor = 'Bottom, Left'; $btn.Add_Click($b[1]); $control.Controls.Add($btn); $x += 136
 }
+# Starts minimised unless turned off here. The very first start shows the window, so a new user sees that the app opened.
+$firstStart = -not (Test-Path -LiteralPath $settingsFile)
+if ($firstStart) { Save-Setting 'startMinimized' $true }
+function Test-StartMinimized { $v = (Read-Settings).startMinimized; $null -eq $v -or [bool]$v }
+$minCheck = New-Object System.Windows.Forms.CheckBox
+$minCheck.Text = 'Start minimised'; $minCheck.SetBounds(($x + 8), 858, 150, 30); $minCheck.Anchor = 'Bottom, Left'; $minCheck.Font = New-Object System.Drawing.Font('Segoe UI', 9)
+$minCheck.Checked = Test-StartMinimized; $minCheck.Add_CheckedChanged({ Save-Setting 'startMinimized' $minCheck.Checked }); $control.Controls.Add($minCheck)
 # Closing the window only minimizes it; use Exit to quit.
 $control.Add_FormClosing({ if (-not $script:quitting -and $_.CloseReason -eq 'UserClosing') { $_.Cancel = $true; $control.WindowState = 'Minimized' } })
 
@@ -989,6 +996,7 @@ $imageTimer.Add_Tick({
     Test-Assign
   })
 $imageTimer.Start()
+if (-not $firstStart -and (Test-StartMinimized)) { $control.WindowState = 'Minimized' }
 $control.Show()
 if (Test-FoxVoxOn) { Start-FoxVox }
 Invoke-Tick

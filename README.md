@@ -162,7 +162,9 @@ The control inspector is kept under **Reference pages** (`/legacy/controls.html`
 ## MFD screen charts
 
 Double-click **MFD Charts.cmd** to show button charts on the MFD1-L and MFD1-R
-screens. A small **MFD charts** window opens on the main screen. It shows live
+screens. It starts minimised: click **MFD charts** on the taskbar or double-click the tray icon to open its window. The
+first start on a computer shows the window. Untick **Start minimised** at the bottom of it to open it every time.
+The window shows live
 status, including every jsN controller the game reports. Each one shows its device
 name, which chart it feeds and its number of bindings in the active profile. Slots
 the profile binds but the game did not report are marked as such. The window has Refresh images, Open folder, **Restart** and **Exit** buttons.
