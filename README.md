@@ -360,7 +360,9 @@ its button chart.
 
 In the tab:
 
-- **Ship** and **Cargo access / off grid...** (see above).
+- **Ship** and **Cargo access / off grid...** (see above). With **Use the cargo ship I fly** ticked, the ship changes by
+  itself when you pilot another cargo ship (needs Game Telemetry). Fighters, ground vehicles and ships where you are only
+  crew do not change it, and a ship you choose yourself stays until you fly another cargo ship.
 - **MFD-L shows / MFD-R shows:** Button chart or Hauling planner.
 - **Contracts:** one row per delivery. Click a column header to sort by it
   (again to reverse; ▲/▼ marks it). **Boxes** lists the planned box sizes for

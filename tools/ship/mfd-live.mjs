@@ -37,11 +37,11 @@ function listen(url, onEvent) {
 
 /**
  * views: { get(): views, set(views) } of the hauling planner, which owns view.json. settings(): the window's settings.json.
- * @param {{ out: string, dataDir: string, edge: string, target: () => any, views: any, settings: () => any, size?: number, port?: number, log?: (text: string) => void, query?: string }} o
+ * @param {{ out: string, dataDir: string, edge: string, target: () => any, views: any, settings: () => any, size?: number, port?: number, log?: (text: string) => void, query?: string, onFlying?: (vehicle: any) => void }} o
  */
-export function createShipPages({ out, dataDir, edge, target, views, settings, size = 768, port = SHIP_PORT, log = _text => {}, query = '' }) {
+export function createShipPages({ out, dataDir, edge, target, views, settings, size = 768, port = SHIP_PORT, log = _text => {}, query = '', onFlying = _vehicle => {} }) {
   const service = startShipService({ target, dataDir, port, log });
-  let render = null, stopListening = null, stopped = false, context = { markers: {}, spacing: undefined }, mode = null, aboard = null, error = '';
+  let render = null, stopListening = null, stopped = false, context = { markers: {}, spacing: undefined }, mode = null, aboard = null, error = '', told = 0;
 
   function sync(next = null) {
     if (next) context = next;
@@ -71,6 +71,7 @@ export function createShipPages({ out, dataDir, edge, target, views, settings, s
     render = startLiveRender({ edge, profile: path.join(out, 'live-edge'), size, log, pages: Object.fromEntries(Object.entries(LIVE_FILES).map(([dev, name]) => [dev, { url: `http://127.0.0.1:${port}/mfd${query}`, png: path.join(out, name) }])) });
     stopListening = listen(`http://127.0.0.1:${port}/${query ? 'test-stream' : 'stream'}`, (event, data) => {
       if (event !== 'frame') return;
+      if (data.frame.vehicle?.state && data.frame.actor?.state?.crew_role === 'ACTOR_CREW_ROLE_PILOT' && data.at - told >= 1000) { told = data.at; onFlying(data.frame.vehicle.state); }
       const now = data.frame.vehicle?.state?.master_mode?.mode || null;
       // No player data either (menus, loading): not known, so nothing changes.
       const inShip = data.frame.vehicle?.state ? true : data.frame.actor?.state ? false : aboard;

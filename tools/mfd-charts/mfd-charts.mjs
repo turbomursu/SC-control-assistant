@@ -192,6 +192,7 @@ if (!process.argv.includes('--no-hauling')) hauling = createHauling({ app: APP, 
 const readSettings = () => { try { return JSON.parse(fs.readFileSync(SETTINGS, 'utf8')); } catch { return {}; } };
 if (hauling && process.argv.includes('--watch')) ship = createShipPages({ out: OUT, dataDir: path.join(APP, 'data'), edge: EDGE, views: hauling.views, settings: readSettings, size: SIZE,
   target: () => { const { profile, gameLog } = gameTarget(); return { root: path.dirname(gameLog), attributes: path.join(path.dirname(profile), 'attributes.xml') }; },
+  onFlying: vehicle => { if (!process.argv.includes('--ship-test')) hauling.flying(vehicle); }, // never the made-up ship
   query: process.argv.includes('--ship-test') ? '?test' : '', log: text => console.log(new Date().toLocaleTimeString(), text) });
 const summary = s => s && `${s.gameRunning ? 'game running' : 'game not running'}; ` +
   Object.entries(s.mfds).map(([d, v]) => `${d}=${v.slot || 'not reported'} (${v.bindings} bindings${v.rendered ? ', rendered' : ''})`).join(', ') +

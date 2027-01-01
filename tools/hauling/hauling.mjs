@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { parseMissions, recoverFromBackups, activeHauls } from './missions.mjs';
-import { loadWiki, makeResolver } from './wiki.mjs';
+import { loadWiki, makeResolver, findShip } from './wiki.mjs';
 import { buildHaulPlan } from './plan.mjs';
 import { buildHaulingPage, contractList, ACTIONS } from './page.mjs';
 import { parseScan, attachScan } from './scan.mjs';
@@ -159,6 +159,20 @@ export function createHauling({ app, out, render, log = (_text) => {}, buttons =
     renderDev(dev).catch(e => log(e.message));
   }
 
+  // The ship you fly (live data) becomes the planner's ship. Only a change counts: a ship chosen by hand stays until you fly
+  // another cargo ship. Called often, so the files are read only when the ship is a new one.
+  let flown = null;
+  function flying(vehicle) {
+    const key = vehicle && `${vehicle.class_name}|${vehicle.name}`;
+    if (!key || key === flown || !wiki?.ships.length || readJson(F.settings, {}).followShip === false) return;
+    flown = key;
+    const found = findShip(wiki.ships, vehicle), o = readJson(F.overrides, {});
+    if (!found || o.flown === found.slug) return;
+    o.flown = found.slug;
+    if (o.ship !== found.slug) { o.ship = found.slug; say(`Ship: ${found.name}`); }
+    writeJson(F.overrides, o);
+  }
+
   // Called from the watcher's update(); args null = re-plan with the last context (after a scan or button).
   async function update(args, force = false) {
     if (args) { const { logText, ...rest } = args; ctx = rest; args = { logText }; }
@@ -190,6 +204,6 @@ export function createHauling({ app, out, render, log = (_text) => {}, buttons =
     onDevices: list => { connected = list; buttonError = ''; },
     onError: e => { buttonError = e; log('MFD buttons: ' + e); },
   });
-  return { update, press, scan, views: { get: () => { view = readJson(F.view, view); return allViews(); }, set: setViews }, stop: () => reader?.stop(), get plan() { return plan; }, get wiki() { return wiki; },
+  return { update, press, scan, flying, views: { get: () => { view = readJson(F.view, view); return allViews(); }, set: setViews }, stop: () => reader?.stop(), get plan() { return plan; }, get wiki() { return wiki; },
     get message() { return message ? { text: message, at: new Date(messageAt).toISOString() } : null; }, get scanning() { return scanning; } };
 }

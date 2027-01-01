@@ -463,7 +463,9 @@ foreach ($r in 'L', 'R') {
   $c.Add_SelectedIndexChanged({ param($sender) if (-not $script:fillingHaul) { Set-Shows $sender.Tag $showKeys[$sender.SelectedIndex]; $script:viewCache.Stamp = -1 } })
   $script:showCombos[$r] = $c; $haulTop.Controls.Add($c); $x += 290
 }
-$haulTop.Controls.Add((New-Label 'An MFD button assigned to "Show / hide hauling" switches it too.' 586 40 380))
+$followCheck = New-Object System.Windows.Forms.CheckBox; $followCheck.Text = 'Use the cargo ship I fly'; $followCheck.SetBounds(590, 40, 260, 26); $followCheck.Font = $uiFont
+$followCheck.Checked = (Read-Settings).followShip -ne $false; $followCheck.Add_CheckedChanged({ Save-Setting 'followShip' $followCheck.Checked }); $haulTop.Controls.Add($followCheck)
+$picTip.SetToolTip($followCheck, 'Changes the ship when you fly another cargo ship (needs Game Telemetry). A ship chosen here stays until then.')
 
 $haulTabs = New-Object System.Windows.Forms.TabControl; $haulTabs.Dock = 'Fill'
 $contractsPage = New-Object System.Windows.Forms.TabPage('Contracts'); $buttonsPage = New-Object System.Windows.Forms.TabPage('MFD buttons'); $previewPage = New-Object System.Windows.Forms.TabPage('Preview')
@@ -610,8 +612,17 @@ foreach ($b in @(
 
 # Ship choice: saved in overrides.json; the ship sets the capacity and the cargo grids. Cargo access and off grid: ship-settings.json.
 $script:fillingHaul = $false; $script:ships = @()
+$script:shipStamp = 0
+function Select-Ship($slug) {
+  $was = $script:fillingHaul; $script:fillingHaul = $true
+  try { $shipCombo.SelectedIndex = 1 + [Array]::FindIndex([object[]]$script:ships, [Predicate[object]] { param($s) $s.slug -eq $slug }) } finally { $script:fillingHaul = $was }
+}
 function Update-ShipList {
-  if ($script:ships.Count) { return }
+  if ($script:ships.Count) { # the watcher changes the ship too, when you fly another one
+    $st = if (Test-Path $overridesFile) { (Get-Item $overridesFile).LastWriteTimeUtc.Ticks } else { 0 }
+    if ($st -ne $script:shipStamp -and -not $shipCombo.ContainsFocus) { $script:shipStamp = $st; Select-Ship (Read-Overrides).ship }
+    return
+  }
   $script:ships = @(try { (Get-Content (Join-Path $haulDir 'cargo-ships.json') -Raw -Encoding UTF8 | ConvertFrom-Json).data } catch { })
   if (-not $script:ships.Count) { return }
   $o = Read-Overrides; $script:fillingHaul = $true
@@ -619,8 +630,7 @@ function Update-ShipList {
     $shipCombo.BeginUpdate(); $shipCombo.Items.Clear(); [void]$shipCombo.Items.Add('(none: no loading plan)')
     foreach ($s in $script:ships) { [void]$shipCombo.Items.Add("$($s.name) ($($s.capacity) SCU)") }
     $shipCombo.EndUpdate()
-    $i = [Array]::FindIndex([object[]]$script:ships, [Predicate[object]] { param($s) $s.slug -eq $o.ship })
-    $shipCombo.SelectedIndex = $i + 1
+    Select-Ship $o.ship
   } finally { $script:fillingHaul = $false }
 }
 function Set-Ship {

@@ -72,6 +72,16 @@ export function fixShips(ships) {
     return fix && ship.grids.map(g => `${g.w}×${g.h}×${g.l}`).join() === fix[0].join() ? { ...ship, grids: fix[1](ship.grids) } : ship;
   });
 }
+// Other looks of the same ship, which the list may not have: computer-flown, event and reward versions.
+const SAME_SHIP = /^-(pu|collector|exec|unmanned|gs|civilian|military|stealth|indust)/;
+const shipWords = (name, maker = '') => { const n = String(name || '').toLowerCase().trim(), m = String(maker || '').toLowerCase(); return m && n.startsWith(m + ' ') ? n.slice(m.length + 1) : n; };
+/** The cargo ship of the list that the game's vehicle is, or null (no cargo grid, or a ground vehicle). */
+export function findShip(ships, v) {
+  if (!v || (v.type && v.type !== 'VEHICLE_TYPE_SPACESHIP')) return null;
+  const id = String(v.class_name || '').replace(/_\d{6,}$/, '').replaceAll('_', '-').toLowerCase(), name = shipWords(v.name, v.manufacturer);
+  return ships.find(s => s.slug === id) || (name && ships.find(s => s.name.toLowerCase() === String(v.name).toLowerCase() || shipWords(s.name, v.manufacturer) === name)) ||
+    ships.filter(s => id.startsWith(s.slug) && SAME_SHIP.test(id.slice(s.slug.length))).sort((a, b) => b.slug.length - a.slug.length)[0] || null;
+}
 const loadShips = async () => (await allPages('vehicles', { 'filter[cargo_capacity]': '>0' }))
   .map(v => ({ name: v.name, slug: v.slug, capacity: v.cargo_capacity, grids: shipGrids(v) }))
   .filter(v => v.grids.length)

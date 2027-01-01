@@ -1,14 +1,14 @@
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
 import { parseMissions, parseDeliver, activeHauls, objectiveInfo } from '../tools/hauling/missions.mjs';
-import { makeResolver, matchName, stripWhere, BOX_FALLBACK, fixShips } from '../tools/hauling/wiki.mjs';
+import { makeResolver, matchName, stripWhere, BOX_FALLBACK, fixShips, findShip } from '../tools/hauling/wiki.mjs';
 import { planRoute } from '../tools/hauling/route.mjs';
 import { splitBoxes, planLoading, offGridSpots } from '../tools/hauling/packing.mjs';
 import { buildHaulPlan, gridAccess } from '../tools/hauling/plan.mjs';
 import { parseScan, attachScan, objectiveTexts } from '../tools/hauling/scan.mjs';
 import { buildHaulingPage, fmtDist, contractStops, contractList, cargoCode, cargoCodes } from '../tools/hauling/page.mjs';
 import { makeHidParser } from '../tools/hauling/buttons.mjs';
-import { toggleViews } from '../tools/hauling/hauling.mjs';
+import { toggleViews, createHauling } from '../tools/hauling/hauling.mjs';
 
 const LOG = fs.readFileSync(new URL('./fixtures/game-log-hauling.log', import.meta.url), 'utf8');
 const A = 'd4b691b4-aa4d-4dae-9348-4a2b7e32e1a8'; // Port Tressler: Waste delivered, Scrap on board
@@ -435,4 +435,38 @@ test('an outer top label gives way to the corner rocker labels', () => {
   const at = labels => buildHaulingPage({ plan: { stops: [], contracts: [], jobs: {}, warnings: [] }, labels, markers, spacing: 0.18 });
   expect(at({ button34: 'SERVER', button33: 'PAGE ▸', button42: 'HAULING' })).toMatch(/right:\d+px;transform:none">SERVER<[\s\S]*left:14\.00%">HAULING</);
   expect(at({ button34: 'SERVER' })).toContain('left:86.00%">SERVER<');
+});
+
+const SHIPS = [['MISC Fortune', 'misc-fortune'], ['MISC Hull B', 'misc-hull-b'], ['Zeus Mk II CL', 'rsi-zeus-cl'], ['Corsair', 'drak-corsair'], ['Cyclone', 'tmbl-cyclone'], ['MPUV Cargo', 'argo-mpuv']]
+  .map(([name, slug]) => ({ name, slug, capacity: 2, grids: [{ w: 1, h: 1, l: 2, scu: 2, maxBox: 2, external: false }] }));
+const flown = (class_name, name = '', type = 'VEHICLE_TYPE_SPACESHIP') => ({ class_name, name, manufacturer: '', type });
+
+test('the ship you fly is found in the cargo ship list; other vehicles are not', () => {
+  const slug = (...a) => findShip(SHIPS, flown(...a))?.slug;
+  expect([slug('MISC_Hull_B'), slug('RSI_Zeus_CL'), slug('DRAK_Corsair_PU_AI_CIV'), slug('MISC_Fortune_1108188038722'), slug('', 'MISC Hull B')])
+    .toEqual(['misc-hull-b', 'rsi-zeus-cl', 'drak-corsair', 'misc-fortune', 'misc-hull-b']);
+  expect(findShip(SHIPS, { ...flown('X', 'RSI Zeus Mk II CL'), manufacturer: 'RSI' })?.slug).toBe('rsi-zeus-cl');
+  expect([slug('TMBL_Cyclone_RC'), slug('ARGO_MPUV_Transport'), slug('ANVL_Arrow', 'Anvil Arrow'), slug('MISC_Hull_B', '', 'VEHICLE_TYPE_GROUND_VEHICLE')]).toEqual([undefined, undefined, undefined, undefined]);
+  expect(findShip(SHIPS, null)).toBeNull();
+});
+
+test('the planner takes over the cargo ship you fly, and keeps one chosen by hand until you fly another', async ({}, info) => {
+  const data = info.outputPath('hauling'), out = info.outputPath('mfd'), file = data + '/overrides.json';
+  fs.mkdirSync(data, { recursive: true }); fs.mkdirSync(out, { recursive: true });
+  for (const [name, d] of Object.entries({ places: [], commodities: [], boxes: BOX_FALLBACK, 'cargo-ships': SHIPS })) fs.writeFileSync(`${data}/${name}.json`, JSON.stringify({ fetched: new Date().toISOString(), data: d }));
+  fs.writeFileSync(file, JSON.stringify({ ship: 'misc-fortune', done: ['x'] }));
+  const planner = createHauling({ app: out, out, data, render: async () => {}, buttons: false, devs: {} }), ship = () => JSON.parse(fs.readFileSync(file, 'utf8')).ship;
+  const plan = async () => (await planner.update({ gameLog: out + '/none.log', logText: '', markers: {}, size: 768 }))?.ship;
+  expect(await plan()).toBe('MISC Fortune');
+  planner.flying(flown('ANVL_Arrow')); expect(ship()).toBe('misc-fortune');
+  planner.flying(flown('MISC_Hull_B')); expect(ship()).toBe('misc-hull-b');
+  expect(await plan()).toBe('MISC Hull B');
+  expect(JSON.parse(fs.readFileSync(file, 'utf8')).done).toEqual(['x']);
+  // Chosen in the window while still in the Hull B, also after a fighter in between
+  fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), ship: 'rsi-zeus-cl' }));
+  planner.flying(flown('ANVL_Arrow')); planner.flying(flown('MISC_Hull_B')); expect(ship()).toBe('rsi-zeus-cl');
+  fs.writeFileSync(out + '/settings.json', '{"followShip":false}');
+  planner.flying(flown('MISC_Fortune')); expect(ship()).toBe('rsi-zeus-cl');
+  fs.writeFileSync(out + '/settings.json', '{}');
+  planner.flying(flown('MISC_Fortune')); expect(ship()).toBe('misc-fortune');
 });
