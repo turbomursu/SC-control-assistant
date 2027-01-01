@@ -150,9 +150,9 @@ export function shortLabels(actions) {
 // The spacing is user-adjusted on the real screens (MFD charts window); it is not a measured value.
 // Room at the right screen edge, in pixels: the MFD's frame covers the last character there, so it is one character more than elsewhere.
 export const rightInset = S => Math.round(S / 90 + S / 70);
-// The MFD pages' font. The last one is for Linux: DejaVu Sans, its usual font, is much wider, so it is drawn smaller to fit.
-export const MFD_FONT = '"Bahnschrift","Segoe UI",Arial,"Liberation Sans","Noto Sans","MFD fallback",sans-serif';
-export const MFD_FONT_FACE = '@font-face{font-family:"MFD fallback";src:local("DejaVu Sans"),local("DejaVuSans");size-adjust:80%}@font-face{font-family:"MFD fallback";font-weight:700;src:local("DejaVu Sans Bold"),local("DejaVuSans-Bold");size-adjust:76%}';
+// The MFD pages' font. Linux has neither of the first two, and its usual fonts are wider, so those are drawn smaller to fit.
+export const MFD_FONT = '"Bahnschrift","Segoe UI","MFD Liberation","MFD DejaVu",Arial,sans-serif';
+export const MFD_FONT_FACE = '@font-face{font-family:"MFD Liberation";font-weight:400;src:local("Liberation Sans"),local("LiberationSans");size-adjust:88%}@font-face{font-family:"MFD Liberation";font-weight:700;src:local("Liberation Sans Bold"),local("LiberationSans-Bold");size-adjust:88%}@font-face{font-family:"MFD DejaVu";font-weight:400;src:local("DejaVu Sans"),local("DejaVuSans");size-adjust:80%}@font-face{font-family:"MFD DejaVu";font-weight:700;src:local("DejaVu Sans Bold"),local("DejaVuSans-Bold");size-adjust:76%}';
 export const DEFAULT_SPACING = 0.15, MIN_SPACING = 0.08, MAX_SPACING = 0.18;
 export const clampSpacing = s => Number.isFinite(+s) ? Math.min(MAX_SPACING, Math.max(MIN_SPACING, +s)) : DEFAULT_SPACING;
 export const osbPositions = (spacing = DEFAULT_SPACING) => [-2, -1, 0, 1, 2].map(i => 0.5 + i * clampSpacing(spacing));
