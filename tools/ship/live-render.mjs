@@ -53,11 +53,13 @@ export function startLiveRender({ edge, profile, pages, size = 768, minGap = 250
 
   async function open() {
     for (const [id, p] of Object.entries(pages)) {
-      const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
+      // Each page in its own window: a tab behind another one is hidden, and Edge puts hidden tabs to sleep, which stops the page.
+      const { targetId } = await send('Target.createTarget', { url: 'about:blank', newWindow: true });
       const { sessionId: session } = await send('Target.attachToTarget', { targetId, flatten: true });
       tabs[id] = { session, busy: false, again: false };
       await send('Page.enable', {}, session);
       await send('Runtime.enable', {}, session);
+      await send('Emulation.setFocusEmulationEnabled', { enabled: true }, session); // counts as the page in use
       await send('Runtime.addBinding', { name: 'mfdChanged' }, session);
       await send('Emulation.setDeviceMetricsOverride', { width: size, height: size, deviceScaleFactor: 1, mobile: false }, session);
       await send('Page.navigate', { url: p.url }, session);
@@ -69,7 +71,7 @@ export function startLiveRender({ edge, profile, pages, size = 768, minGap = 250
     try { fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* still closing: Edge cleans up after itself or the next start does */ }
     fs.mkdirSync(profile, { recursive: true });
     const mine = child = spawn(edge, ['--headless=new', '--disable-gpu', '--hide-scrollbars', '--no-first-run', '--no-default-browser-check', '--mute-audio',
-      '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-extensions', '--disable-sync', '--remote-debugging-pipe',
+      '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', '--disable-extensions', '--disable-sync', '--remote-debugging-pipe',
       `--user-data-dir=${profile}`, `--window-size=${size},${size}`, 'about:blank'],
     { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'], windowsHide: true });
     /** @type {any} */ (mine.stdio[4]).on('data', makePipeReader(m => {

@@ -6,7 +6,7 @@ import { pageHtml, shieldSquare, FACE_ORDER } from '../tools/ship/web/mfd.js';
 import { frame, log, LOOP } from '../tools/ship/testdata.mjs';
 import { values } from '../tools/ship/values.mjs';
 import { shipLabels, validShieldOrder } from '../tools/ship/mfd-live.mjs';
-import { makePipeReader } from '../tools/ship/live-render.mjs';
+import { makePipeReader, startLiveRender } from '../tools/ship/live-render.mjs';
 import { startShipService, serviceRunning } from '../tools/ship/service.mjs';
 import { bezel } from '../tools/hauling/page.mjs';
 
@@ -188,4 +188,25 @@ test('the app links to the ship page', async ({ page, request }) => {
   await expect(page.locator('#shipPage')).toHaveAttribute('href', '/ship');
   const r = await request.get('/ship', { maxRedirects: 0 });
   expect([r.status(), r.headers().location]).toEqual([302, 'http://127.0.0.1:4191/']);
+});
+
+// A hidden page is put to sleep by Edge after some minutes, and its MFD then stands still.
+test('both MFD pages are drawn as visible pages, so neither is put to sleep', async ({}, info) => {
+  const edge = [process.env['ProgramFiles(x86)'], process.env.ProgramFiles].map(d => d + '/Microsoft/Edge/Application/msedge.exe').find(f => fs.existsSync(f));
+  test.skip(!edge, 'needs Microsoft Edge');
+  const seen = {}, server = http.createServer((req, res) => {
+    const { searchParams: q, pathname } = new URL(req.url, 'http://x');
+    if (pathname === '/seen') { seen[q.get('dev')] = q.get('state'); return res.end(); }
+    res.setHeader('Content-Type', 'text/html');
+    // Asked after both pages are open: the second one must not hide the first.
+    res.end(`<script>setInterval(() => fetch('/seen?dev=${q.get('dev')}&state=' + document.visibilityState), 200)</script>`);
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', () => resolve(null)));
+  const at = `http://127.0.0.1:${/** @type {any} */ (server.address()).port}`;
+  const render = startLiveRender({ edge, profile: info.outputPath('edge'), pages: Object.fromEntries(['mfd-l', 'mfd-r'].map(dev => [dev, { url: `${at}/?dev=${dev}`, png: info.outputPath(dev + '.png') }])) });
+  try {
+    await expect.poll(() => Object.keys(seen).length, { timeout: 20000 }).toBe(2);
+    await new Promise(resolve => setTimeout(resolve, 1000));
+    expect(seen).toEqual({ 'mfd-l': 'visible', 'mfd-r': 'visible' });
+  } finally { await render.stop(); server.close(); server.closeAllConnections(); }
 });
